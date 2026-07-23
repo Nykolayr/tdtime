@@ -274,8 +274,8 @@ class UserRepository {
     String answer = '';
     try {
       answer = await _uploadSessionToFtp(session)
-          .timeout(const Duration(seconds: 12), onTimeout: () {
-        return 'FTP: таймаут 12 сек';
+          .timeout(const Duration(seconds: 25), onTimeout: () {
+        return 'FTP: таймаут 25 сек';
       });
     } catch (e) {
       answer = e.toString();

@@ -431,19 +431,51 @@ class MainScanPageState extends State<MainScanPage> {
   }
 
   Future<void> startSession({MarketCenter? marketCenter, String? ttName}) async {
-    // Проверяем, есть ли активная сессия
-    if (bloc.state.dayHystorySession.listSessions.isNotEmpty) {
-      SessionScan lastSession = bloc.state.dayHystorySession.listSessions.last;
+    final mc = marketCenter ?? bloc.state.selectedMarketCenter;
+
+    // В свободном режиме — название/код ТТ, в обычном — ID из маршрута.
+    final requestedTtId =
+        !bloc.state.isFree ? mc.id : (ttName ?? mc.name).trim();
+    if (requestedTtId.isEmpty) {
+      Logger.e('startSession: пустой ID ТТ');
+      return;
+    }
+
+    // Если есть незакрытая сессия — нельзя молча открыть другую ТТ.
+    // Берём данные из репозитория (актуальнее, чем отстающий bloc.state).
+    final userRepo = Get.find<UserRepository>();
+    final sessions = userRepo.lastDay.listSessions;
+    if (sessions.isNotEmpty) {
+      final lastSession = sessions.last;
       if (lastSession.state != StateSession.close) {
-        // Есть активная сессия - переходим к сканированию DataMatrix
-        if (mounted) {
-          context.go('/main/matrix');
+        final openId = lastSession.id.trim();
+        final sameTt = TtIdParser.idsMatch(openId, requestedTtId) ||
+            openId == requestedTtId;
+
+        if (sameTt) {
+          Logger.i('startSession: продолжаем открытую ТТ $openId');
+          if (mounted) context.go('/main/matrix');
+          return;
         }
+
+        Logger.w(
+            'startSession: запрошена $requestedTtId, но открыта $openId — блокируем подмену');
+        if (!mounted) return;
+        await showErrorAlert(
+          context,
+          'Сейчас открыта другая ТТ:\n$openId\n\n'
+          'Вы сканировали:\n$requestedTtId\n\n'
+          'Сначала закончите или отмените текущую ТТ, '
+          'затем сканируйте новую.',
+          buttonText: 'К открытой ТТ',
+          onOk: () {
+            if (mounted) context.go('/main/matrix');
+          },
+        );
         return;
       }
     }
 
-    // Обычный режим - начинаем сессию с выбранной ТЦ
     isLoading = true;
     setState(() {});
     Position position = Position.fromMap({
@@ -460,7 +492,6 @@ class MainScanPageState extends State<MainScanPage> {
     try {
       position = await determinePosition().timeout(const Duration(seconds: 10));
     } catch (e) {
-      // Используем координаты по умолчанию если геолокация не работает
       position = Position(
         latitude: 0.0,
         longitude: 0.0,
@@ -477,28 +508,44 @@ class MainScanPageState extends State<MainScanPage> {
       );
     }
 
-    final mc = marketCenter ?? bloc.state.selectedMarketCenter;
+    final sessionId = requestedTtId;
 
-    // В свободном режиме используем переданное название ТТ, в обычном — ID из маршрута
-    String ttId =
-        !bloc.state.isFree ? mc.id : (ttName ?? mc.name);
-
-    // Используем ttId как sessionId без таймштампа
-    String sessionId = ttId;
-
-    // Добавляем сессию в любом режиме
     bloc.add(BeginSessinonEvent(
-      id: ttId,
+      id: requestedTtId,
       sessionId: sessionId,
       position: position,
       marketCenter: bloc.state.isFree ? null : mc,
     ));
 
-    // Ждем немного для обработки события и переходим
     await Future.delayed(const Duration(milliseconds: 500));
 
+    // Защита: на экран сессии только если curSession = запрошенная ТТ.
+    final openedId = userRepo.lastDay.listSessions.isNotEmpty
+        ? userRepo.lastDay.listSessions.last.id.trim()
+        : '';
+    final lastClosed = userRepo.lastDay.listSessions.isNotEmpty &&
+        userRepo.lastDay.listSessions.last.state == StateSession.close;
+    // После успешного Begin последняя сессия должна быть requested и не close.
+    final openedOk = !lastClosed &&
+        openedId.isNotEmpty &&
+        (TtIdParser.idsMatch(openedId, requestedTtId) ||
+            openedId == requestedTtId);
+
     isLoading = false;
-    setState(() {});
+    if (mounted) setState(() {});
+
+    if (!openedOk) {
+      Logger.e(
+          'startSession: после Begin ожидалась $requestedTtId, в state $openedId');
+      if (mounted) {
+        await showErrorAlert(
+          context,
+          'Не удалось открыть ТТ $requestedTtId.\n'
+          'Сейчас в приложении: ${openedId.isEmpty ? "—" : openedId}',
+        );
+      }
+      return;
+    }
 
     if (mounted) {
       context.go('/main/matrix');

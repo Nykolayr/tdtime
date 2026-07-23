@@ -287,12 +287,10 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     String answer = await repoUser.addHystorySessions(
         id: event.id, sessionId: event.sessionId, position: event.position);
     if (answer.isNotEmpty) {
-      // Показываем ошибку FTP только в режиме маршрутов, не в свободном режиме
-      if (!state.isFree) {
-        emit(state.copyWith(error: answer));
-        await Future.delayed(const Duration(seconds: 6));
-        emit(state.copyWith(error: ''));
-      }
+      // Сообщаем и в свободном режиме: иначе пользователь думает, что открыл новую ТТ.
+      emit(state.copyWith(error: answer));
+      await Future.delayed(const Duration(seconds: 6));
+      emit(state.copyWith(error: ''));
     } else {
       if (!state.isFree) {
         final mc = event.marketCenter;
