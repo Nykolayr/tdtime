@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_easylogger/flutter_logger.dart';
 import 'package:get/get.dart';
-import 'package:tdtime/domain/models/session.dart';
+import 'package:tdtime/domain/models/hystory_sessions.dart';
+import 'package:tdtime/domain/repository/user_repository.dart';
 import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 import 'package:tdtime/presentation/screens/main/widget.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
@@ -22,7 +23,6 @@ class _HistoryPageState extends State<HistoryPage> {
   @override
   void initState() {
     super.initState();
-    // Загружаем неотправленные сессии при инициализации
     bloc.add(LoadUnsentSessionsEvent());
   }
 
@@ -39,25 +39,38 @@ class _HistoryPageState extends State<HistoryPage> {
       body: BlocBuilder<MainBloc, MainState>(
         bloc: bloc,
         buildWhen: (previous, current) {
-          // Обновляем UI при изменении неотправленных сессий
           return previous.unsentSessions != current.unsentSessions ||
               previous.hasUnsentSessions != current.hasUnsentSessions ||
-              previous.dayHystorySession.listSessions.length !=
-                  current.dayHystorySession.listSessions.length;
+              previous.dayHystorySession != current.dayHystorySession ||
+              previous.isLoading != current.isLoading ||
+              previous.error != current.error;
         },
         builder: (context, state) {
+          final status = Get.find<UserRepository>().getTodayUploadStatus();
+          final codesTotal = status['codesTotal'] as int? ?? 0;
+          final codesPending = status['codesPending'] as int? ?? 0;
+
           return Container(
             height: MediaQuery.of(context).size.height,
             width: MediaQuery.of(context).size.width,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
             child: Stack(
               children: [
-                // Список сессий
                 Padding(
                   padding: const EdgeInsets.only(top: 0, bottom: 100),
-                  child: _buildSessionsList(state),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Кодов за день: $codesTotal'
+                        '${codesPending > 0 ? ' · неотправлено кодов: $codesPending' : ''}',
+                        style: AppText.text12.copyWith(color: AppColor.white),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(child: _buildSessionsList(state)),
+                    ],
+                  ),
                 ),
-                // Кнопка отправки внизу (если есть неотправленные)
                 _buildUploadButton(state),
               ],
             ),
@@ -67,7 +80,6 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  /// Список сессий
   Widget _buildSessionsList(MainState state) {
     if (state.dayHystorySession.listSessions.isEmpty) {
       return const Center(
@@ -81,18 +93,47 @@ class _HistoryPageState extends State<HistoryPage> {
     return ListView.builder(
       itemCount: state.dayHystorySession.listSessions.length,
       itemBuilder: (context, index) {
-        SessionScan session = state.dayHystorySession.listSessions[index];
+        final session = state.dayHystorySession.listSessions[index];
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: ItemSession(item: session),
+          child: ItemSession(
+            item: session,
+            onResend: session.state == StateSession.close &&
+                    session.hasScannedCodes
+                ? () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Повторная выгрузка'),
+                        content: Text(
+                          'Сформировать файл для ТТ ${session.id} и '
+                          'отправить на FTP?\n'
+                          'Если файл уже есть — будет перезаписан.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Отмена'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Выгрузить'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      bloc.add(ResendSessionEvent(session: session));
+                    }
+                  }
+                : null,
+          ),
         );
       },
     );
   }
 
-  /// Кнопка отправки неотправленных сессий
   Widget _buildUploadButton(MainState state) {
-    // Проверяем, есть ли неотправленные сессии
     int totalUnsent = 0;
     for (var sessions in state.unsentSessions.values) {
       totalUnsent += sessions.length;
@@ -101,7 +142,6 @@ class _HistoryPageState extends State<HistoryPage> {
     Logger.i(
         '_buildUploadButton: totalUnsent = $totalUnsent, hasUnsentSessions = ${state.hasUnsentSessions}');
 
-    // Показываем кнопку только если есть неотправленные сессии
     if (totalUnsent == 0) return const SizedBox.shrink();
 
     return Positioned(
@@ -112,7 +152,6 @@ class _HistoryPageState extends State<HistoryPage> {
         text: 'Отправить все',
         iconPath: 'assets/svg/start.svg',
         onPressed: () async {
-          // Показываем диалог подтверждения
           bool? shouldUpload = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(

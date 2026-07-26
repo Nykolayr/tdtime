@@ -185,6 +185,263 @@ class Api {
     }
   }
 
+  /// Загрузка в user_app (для 1С) + копия в archive/{userId}/{date}/.
+  /// Если файл уже есть — перезапись (STOR).
+  Future<String> uploadSessionExport({
+    required Map<String, dynamic> data,
+    required String fileName,
+    required String userId,
+    required String dayFolder,
+  }) async {
+    final ttInfo = data['TT_INFO'];
+    final codes = ttInfo is Map ? ttInfo['DataMatrix'] : null;
+    final hasCodes = codes is List &&
+        codes.any((c) => c != null && c.toString().trim().isNotEmpty);
+    if (!hasCodes) {
+      return 'Отказ: пустой DataMatrix, файл не отправлен';
+    }
+
+    final jsonData = jsonEncode(data);
+    if (jsonData.trim().isEmpty) {
+      return 'Отказ: пустой JSON payload';
+    }
+
+    final c = await _credentials();
+    final ftpConnect = FTPConnect(
+      c.host,
+      user: c.login,
+      pass: c.password,
+      securityType: SecurityType.ftp,
+      port: 21,
+      showLog: true,
+    );
+
+    File? tempFile;
+    try {
+      return await () async {
+        final connected = await ftpConnect.connect().timeout(_ftpTimeout);
+        if (connected != true) {
+          return 'Ошибка: FTP connect вернул false';
+        }
+        ftpConnect.supportIPV6 = true;
+
+        final directory = await getTemporaryDirectory();
+        tempFile = File('${directory.path}/$fileName');
+        await tempFile!.writeAsString(jsonData, flush: true);
+        final localSize = await tempFile!.length();
+        if (localSize <= 0) {
+          return 'Отказ: локальный temp-файл пустой (0 байт)';
+        }
+
+        // 1) Боевой каталог для 1С
+        final cwdUser =
+            await ftpConnect.changeDirectory('user_app').timeout(_ftpTimeout);
+        if (!cwdUser) {
+          return 'Ошибка: не удалось перейти в user_app';
+        }
+
+        final liveOk = await _uploadAndVerify(
+          ftpConnect,
+          tempFile!,
+          fileName,
+          localSize,
+        );
+        if (liveOk != null) return liveOk;
+
+        // 2) Архив: user_app/archive/{userId}/{day}/
+        final archErr = await _ensureArchivePath(
+          ftpConnect,
+          userId: userId,
+          dayFolder: dayFolder,
+        );
+        if (archErr != null) {
+          logger.Logger.w('Архив FTP: $archErr (боевой файл уже отправлен)');
+        } else {
+          final archOk = await _uploadAndVerify(
+            ftpConnect,
+            tempFile!,
+            fileName,
+            localSize,
+          );
+          if (archOk != null) {
+            logger.Logger.w('Копия в archive не удалась: $archOk');
+          }
+        }
+
+        await ftpConnect.disconnect();
+        await tempFile!.delete();
+        tempFile = null;
+        return '';
+      }()
+          .timeout(Duration(seconds: _ftpTimeout.inSeconds + 20));
+    } catch (e) {
+      logger.Logger.e('uploadSessionExport: $e');
+      try {
+        await ftpConnect.disconnect();
+      } catch (_) {}
+      return 'Ошибка подключения к серверу: $e';
+    } finally {
+      try {
+        if (tempFile != null && await tempFile!.exists()) {
+          await tempFile!.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> _uploadAndVerify(
+    FTPConnect ftp,
+    File file,
+    String fileName,
+    int localSize,
+  ) async {
+    // Если файл есть — STOR перезапишет (требование заказчика).
+    final uploaded = await ftp
+        .uploadFileWithRetry(file, pRetryCount: 2)
+        .timeout(_ftpTimeout);
+    if (!uploaded) {
+      await _tryDeleteRemote(ftp, fileName);
+      return 'Ошибка: uploadFile вернул false';
+    }
+    final remoteSize = await ftp.sizeFile(fileName).timeout(_ftpTimeout);
+    if (remoteSize <= 0 || remoteSize != localSize) {
+      await _tryDeleteRemote(ftp, fileName);
+      return 'Ошибка: размер на FTP ($remoteSize) ≠ локальному ($localSize)';
+    }
+    return null;
+  }
+
+  Future<String?> _ensureArchivePath(
+    FTPConnect ftp, {
+    required String userId,
+    required String dayFolder,
+  }) async {
+    try {
+      // Из user_app поднимаемся/создаём archive/...
+      // После live upload мы в user_app.
+      await _ensureDir(ftp, 'archive');
+      if (!await ftp.changeDirectory('archive')) {
+        return 'не удалось войти в archive';
+      }
+      final safeUser = userId.trim().replaceAll(RegExp(r'[^\w\-.]'), '_');
+      await _ensureDir(ftp, safeUser);
+      if (!await ftp.changeDirectory(safeUser)) {
+        return 'не удалось войти в archive/$safeUser';
+      }
+      await _ensureDir(ftp, dayFolder);
+      if (!await ftp.changeDirectory(dayFolder)) {
+        return 'не удалось войти в archive/.../$dayFolder';
+      }
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> _ensureDir(FTPConnect ftp, String name) async {
+    try {
+      await ftp.makeDirectory(name);
+    } catch (_) {
+      // уже существует
+    }
+  }
+
+  /// Скачивает архив пользователя за последние [days] дней в локальное хранилище.
+  /// Возвращает список тел JSON (для импорта в историю).
+  Future<List<Map<String, dynamic>>> downloadUserArchive({
+    required String userId,
+    int days = 7,
+  }) async {
+    final c = await _credentials();
+    final ftpConnect = FTPConnect(
+      c.host,
+      user: c.login,
+      pass: c.password,
+      securityType: SecurityType.ftp,
+      port: 21,
+      showLog: true,
+    );
+    final result = <Map<String, dynamic>>[];
+
+    try {
+      final connected = await ftpConnect.connect().timeout(_ftpTimeout);
+      if (connected != true) return result;
+      ftpConnect.supportIPV6 = true;
+
+      if (!await ftpConnect.changeDirectory('user_app')) return result;
+      if (!await ftpConnect.changeDirectory('archive')) return result;
+      final safeUser = userId.trim().replaceAll(RegExp(r'[^\w\-.]'), '_');
+      if (!await ftpConnect.changeDirectory(safeUser)) return result;
+
+      final dayDirs = await ftpConnect.listDirectoryContentOnlyNames();
+      final cutoff = DateTime.now().subtract(Duration(days: days));
+      final wanted = <String>[];
+      for (final name in dayDirs) {
+        final clean = name.replaceAll('/', '').replaceAll('\\', '').trim();
+        if (clean.isEmpty || clean == '.' || clean == '..') continue;
+        final dt = DateTime.tryParse(clean);
+        if (dt == null) continue;
+        if (!dt.isBefore(DateTime(cutoff.year, cutoff.month, cutoff.day))) {
+          wanted.add(clean);
+        }
+      }
+      wanted.sort();
+
+      for (final day in wanted) {
+        if (!await ftpConnect.changeDirectory(day)) continue;
+        try {
+          final names = await ftpConnect.listDirectoryContentOnlyNames();
+          for (final rawName in names) {
+            final fileName =
+                rawName.replaceAll('/', '').replaceAll('\\', '').trim();
+            if (!fileName.endsWith('.json')) continue;
+            final tmp = await getTemporaryDirectory();
+            final local = File('${tmp.path}/restore_$fileName');
+            try {
+              if (await local.exists()) await local.delete();
+              await local.create();
+              final ok = await ftpConnect.downloadFile(fileName, local);
+              if (ok != true) continue;
+              final body = await local.readAsString();
+              final decoded = jsonDecode(body);
+              if (decoded is Map<String, dynamic>) {
+                result.add({
+                  ...decoded,
+                  '_archiveFileName': fileName,
+                  '_archiveDay': day,
+                  '_archiveBody': body,
+                });
+              } else if (decoded is Map) {
+                result.add({
+                  ...Map<String, dynamic>.from(decoded),
+                  '_archiveFileName': fileName,
+                  '_archiveDay': day,
+                  '_archiveBody': body,
+                });
+              }
+            } catch (e) {
+              logger.Logger.w('download archive $fileName: $e');
+            } finally {
+              try {
+                if (await local.exists()) await local.delete();
+              } catch (_) {}
+            }
+          }
+        } finally {
+          await ftpConnect.changeDirectory('..');
+        }
+      }
+
+      await ftpConnect.disconnect();
+    } catch (e) {
+      logger.Logger.e('downloadUserArchive: $e');
+      try {
+        await ftpConnect.disconnect();
+      } catch (_) {}
+    }
+    return result;
+  }
+
   Future<void> uploadJsonFile(
       String fileName, Map<String, dynamic> jsonData) async {
     final c = await _credentials();

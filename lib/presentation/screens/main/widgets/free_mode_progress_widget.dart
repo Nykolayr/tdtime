@@ -6,6 +6,8 @@ import 'package:tdtime/presentation/widgets/buttons.dart';
 class FreeModeProgressWidget extends StatelessWidget {
   final int completedTT;
   final int unsentTT;
+  final int codesTotal;
+  final int codesPending;
   final VoidCallback onViewHistory;
   final VoidCallback? onUploadAll;
   final bool isDayClosed;
@@ -14,6 +16,8 @@ class FreeModeProgressWidget extends StatelessWidget {
     super.key,
     required this.completedTT,
     required this.unsentTT,
+    this.codesTotal = 0,
+    this.codesPending = 0,
     required this.onViewHistory,
     this.onUploadAll,
     this.isDayClosed = false,
@@ -56,15 +60,20 @@ class FreeModeProgressWidget extends StatelessWidget {
             'Обработано: $completedTT торговых точек',
             style: AppText.text12.copyWith(color: AppColor.white),
           ),
+          const Gap(4),
+          Text(
+            'Кодов сохранено: $codesTotal'
+            '${codesPending > 0 ? ' (неотпр.: $codesPending)' : ''}',
+            style: AppText.text12.copyWith(color: AppColor.white),
+          ),
           if (unsentTT > 0) ...[
             const Gap(4),
             Text(
-              'Неотправлено: $unsentTT',
+              'Неотправлено ТТ: $unsentTT',
               style: AppText.text12.copyWith(color: Colors.red),
             ),
           ],
           const Gap(12),
-          // Кнопка просмотра истории
           SizedBox(
             width: double.infinity,
             child: ButtonWide(
@@ -73,7 +82,6 @@ class FreeModeProgressWidget extends StatelessWidget {
               onPressed: onViewHistory,
             ),
           ),
-          // Кнопка отправки всех неотправленных сессий (если есть)
           if (unsentTT > 0 && onUploadAll != null) ...[
             const Gap(8),
             SizedBox(

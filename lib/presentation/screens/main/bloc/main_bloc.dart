@@ -39,6 +39,7 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     on<StartNewDayEvent>(_onStartNewDayEvent);
     on<CheckFirstLoginEvent>(_onCheckFirstLoginEvent);
     on<SetFreeModeEvent>(_onSetFreeModeEvent);
+    on<ResendSessionEvent>(_onResendSessionEvent);
   }
 
   /// новый файл
@@ -601,5 +602,25 @@ class MainBloc extends Bloc<MainEvent, MainState> {
   Future<void> _onSetFreeModeEvent(
       SetFreeModeEvent event, Emitter<MainState> emit) async {
     emit(state.copyWith(isFreeMode: event.isFreeMode));
+  }
+
+  Future<void> _onResendSessionEvent(
+      ResendSessionEvent event, Emitter<MainState> emit) async {
+    emit(state.copyWith(isLoading: true));
+    final repo = Get.find<UserRepository>();
+    final answer = await repo.resendSession(event.session);
+    final unsent = repo.getAllUnsentSessions();
+    emit(state.copyWith(
+      isLoading: false,
+      dayHystorySession: repo.lastDay,
+      unsentSessions:
+          unsent['unsentByDay'] as Map<String, List<SessionScan>>,
+      hasUnsentSessions: unsent['hasUnsent'] as bool,
+      error: answer.isEmpty
+          ? 'Файл выгрузки отправлен'
+          : 'Не удалось выгрузить: $answer',
+    ));
+    await Future.delayed(const Duration(seconds: 4));
+    emit(state.copyWith(error: ''));
   }
 }

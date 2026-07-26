@@ -154,22 +154,24 @@ class EmptySession extends StatelessWidget {
 class ItemSession extends StatelessWidget {
   final SessionScan? item;
   final String title;
+  final VoidCallback? onResend;
+
   const ItemSession({
     super.key,
     this.item,
     this.title = '',
+    this.onResend,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Определяем статус отправки
-    bool isUploaded = item?.isUploaded ?? false;
-    bool isClosed = item?.state == StateSession.close;
+    final isUploaded = item?.isUploaded ?? false;
+    final isClosed = item?.state == StateSession.close;
+    final codes = item?.dataMatrix.where((c) => c.trim().isNotEmpty).length ?? 0;
 
     return Container(
       width: MediaQuery.of(context).size.width - 50,
-      height: isClosed ? 65 : 50,
-      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 15),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15),
       margin: const EdgeInsets.symmetric(vertical: 5),
       decoration: BoxDecoration(
         color: isClosed
@@ -184,9 +186,8 @@ class ItemSession extends StatelessWidget {
             : null,
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Иконка статуса
           if (isClosed)
             Icon(
               isUploaded ? Icons.cloud_done : Icons.cloud_upload,
@@ -204,16 +205,35 @@ class ItemSession extends StatelessWidget {
                 Text((item != null) ? 'Торговая точка №${item!.id}' : title,
                     overflow: TextOverflow.ellipsis,
                     style: AppText.text14b.copyWith(color: AppColor.white)),
-                if (isClosed)
-                  Text(
-                    isUploaded ? 'Отправлено на сервер' : 'Ожидает отправки',
-                    style: AppText.text10.copyWith(
-                      color: isUploaded ? AppColor.green : AppColor.yellow,
-                    ),
+                Text(
+                  'Кодов: $codes'
+                  '${isClosed ? (isUploaded ? ' · на сервере' : ' · ожидает отправки') : ''}',
+                  style: AppText.text10.copyWith(
+                    color: isClosed
+                        ? (isUploaded ? AppColor.green : AppColor.yellow)
+                        : AppColor.white.withValues(alpha: 0.85),
                   ),
+                ),
               ],
             ),
           ),
+          if (isClosed && onResend != null) ...[
+            GestureDetector(
+              onTap: onResend,
+              child: Container(
+                width: 40,
+                height: 40,
+                margin: const EdgeInsets.only(right: 6),
+                decoration: const BoxDecoration(
+                  color: AppColor.white,
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                ),
+                child: const Center(
+                  child: Icon(Icons.cloud_upload, size: 18, color: Colors.black),
+                ),
+              ),
+            ),
+          ],
           GestureDetector(
             onTap: () {
               final controller = TextEditingController(text: item?.id ?? '');

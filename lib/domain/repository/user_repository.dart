@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:geolocator/geolocator.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:tdtime/common/export_archive_store.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/data/drift/app_database.dart';
 import 'package:tdtime/data/drift/history_drift_repository.dart';
@@ -64,6 +69,13 @@ class UserRepository {
 
     // Проверяем, есть ли неотправленные сессии в предыдущих днях
     await _checkForUnsentSessions();
+
+    // Уже залогинен (после переустановки с сохранённым user в prefs — редко,
+    // но secure/local user может остаться при частичной очистке) — подтянем архив.
+    if (isReg) {
+      // ignore: unawaited_futures
+      restoreExportArchiveFromFtp();
+    }
 
     Logger.i('lastDay init ${lastDay.toJson()}');
   }
@@ -133,31 +145,62 @@ class UserRepository {
   bool _isSessionReadyForUpload(SessionScan session) =>
       session.id.trim().isNotEmpty && session.hasScannedCodes;
 
-  Map<String, dynamic> _ftpPayloadFor(SessionScan session) => {
-        'FIO': '${user.family} ${user.name} ${user.patron}',
-        'ID': user.id,
-        'TT_INFO': session.toMapForFtp(),
-      };
+  Future<Map<String, dynamic>> _ftpPayloadFor(SessionScan session) async {
+    PackageInfo info;
+    try {
+      info = Get.find<PackageInfo>();
+    } catch (_) {
+      info = await PackageInfo.fromPlatform();
+    }
+    final platform = Platform.isIOS
+        ? 'ios'
+        : (Platform.isAndroid ? 'android' : 'other');
+    return {
+      'FIO': '${user.family} ${user.name} ${user.patron}',
+      'ID': user.id,
+      'APP_VERSION': info.version,
+      'APP_BUILD': info.buildNumber,
+      'APP_PLATFORM': platform,
+      'TT_INFO': session.toMapForFtp(),
+    };
+  }
 
   String _ftpFileNameFor(SessionScan session) =>
       '${session.id}_${session.time.microsecondsSinceEpoch}.json';
 
+  /// Выгрузка на FTP (user_app + archive) и локальный архив JSON.
   Future<String> _uploadSessionToFtp(SessionScan session) async {
     if (!_isSessionReadyForUpload(session)) {
       Logger.w(
           'Пропуск выгрузки сессии ${session.id}: нет отсканированных кодов');
-      // Не '' — иначе вызывающие пометили бы сессию как успешно отправленную.
       return 'Пропуск: нет кодов для выгрузки';
     }
-    final payload = _ftpPayloadFor(session);
+    final payload = await _ftpPayloadFor(session);
     final codes = (payload['TT_INFO'] as Map)['DataMatrix'] as List?;
     if (codes == null || codes.isEmpty) {
       Logger.w('Пропуск выгрузки сессии ${session.id}: пустой DataMatrix');
       return 'Пропуск: пустой DataMatrix';
     }
-    return Api().uploadHystorySessionsToFtp(
-      payload,
-      _ftpFileNameFor(session),
+
+    final fileName = _ftpFileNameFor(session);
+    final dayFolder = ExportArchiveStore.dateFolder(session.time);
+    // Локальный архив всегда — даже если FTP упадёт, JSON останется на устройстве.
+    try {
+      await ExportArchiveStore.save(
+        userId: user.id,
+        fileName: fileName,
+        jsonBody: jsonEncode(payload),
+        at: session.time,
+      );
+    } catch (e) {
+      Logger.w('Локальный архив JSON: $e');
+    }
+
+    return Api().uploadSessionExport(
+      data: payload,
+      fileName: fileName,
+      userId: user.id,
+      dayFolder: dayFolder,
     );
   }
 
@@ -339,20 +382,31 @@ class UserRepository {
     }
   }
 
-  /// Проверка статуса отправки сессий за сегодня
+  /// Проверка статуса отправки сессий за сегодня (+ коды).
   Map<String, dynamic> getTodayUploadStatus() {
     int totalClosed = 0;
     int uploaded = 0;
     int pending = 0;
+    int codesTotal = 0;
+    int codesUploaded = 0;
+    int codesPending = 0;
 
     for (var session in lastDay.listSessions) {
+      final codeCount =
+          session.dataMatrix.where((c) => c.trim().isNotEmpty).length;
       if (session.state == StateSession.close && session.hasScannedCodes) {
         totalClosed++;
+        codesTotal += codeCount;
         if (session.isUploaded) {
           uploaded++;
+          codesUploaded += codeCount;
         } else {
           pending++;
+          codesPending += codeCount;
         }
+      } else if (session.hasScannedCodes) {
+        // открытая/в работе — тоже считаем сохранённые коды
+        codesTotal += codeCount;
       }
     }
 
@@ -361,7 +415,169 @@ class UserRepository {
       'uploaded': uploaded,
       'pending': pending,
       'allUploaded': totalClosed > 0 && pending == 0,
+      'codesTotal': codesTotal,
+      'codesUploaded': codesUploaded,
+      'codesPending': codesPending,
     };
+  }
+
+  /// Повторная выгрузка закрытой сессии (есть на FTP → перезапись).
+  Future<String> resendSession(SessionScan session) async {
+    if (!_isSessionReadyForUpload(session)) {
+      return 'Нет кодов для выгрузки';
+    }
+    if (session.state != StateSession.close) {
+      return 'Сначала завершите ТТ';
+    }
+    final answer = await _uploadSessionToFtp(session);
+    if (answer.isEmpty) {
+      session.isUploaded = true;
+      await _historyStore.persistSessionFlags(session);
+    }
+    return answer;
+  }
+
+  /// Восстановление архива JSON с FTP (после переустановки) + импорт в историю.
+  Future<void> restoreExportArchiveFromFtp() async {
+    if (user.id.isEmpty) return;
+    try {
+      Logger.i('restoreExportArchiveFromFtp: старт для ${user.id}');
+      final items = await Api()
+          .downloadUserArchive(userId: user.id, days: ExportArchiveStore.retentionDays)
+          .timeout(const Duration(seconds: 45), onTimeout: () => []);
+
+      var imported = 0;
+      for (final item in items) {
+        final fileName = item['_archiveFileName']?.toString() ?? '';
+        final day = item['_archiveDay']?.toString() ?? '';
+        final body = item['_archiveBody']?.toString();
+        if (fileName.isNotEmpty && body != null) {
+          final dayDt = DateTime.tryParse(day) ?? DateTime.now();
+          await ExportArchiveStore.save(
+            userId: user.id,
+            fileName: fileName,
+            jsonBody: body,
+            at: dayDt,
+          );
+        }
+        if (await _importSessionFromArchiveJson(item)) {
+          imported++;
+        }
+      }
+      Logger.i(
+          'restoreExportArchiveFromFtp: файлов=${items.length}, импорт сессий=$imported');
+    } catch (e) {
+      Logger.w('restoreExportArchiveFromFtp: $e');
+    }
+  }
+
+  Future<bool> _importSessionFromArchiveJson(Map<String, dynamic> json) async {
+    try {
+      final tt = json['TT_INFO'];
+      if (tt is! Map) return false;
+      final ttMap = Map<String, dynamic>.from(tt);
+      final ttId = (ttMap['ID_TT'] ?? '').toString().trim();
+      if (ttId.isEmpty) return false;
+
+      final codesRaw = ttMap['DataMatrix'];
+      final codes = <String>[];
+      if (codesRaw is List) {
+        for (final c in codesRaw) {
+          final s = c?.toString().trim() ?? '';
+          if (s.isNotEmpty) codes.add(s);
+        }
+      }
+      if (codes.isEmpty) return false;
+
+      // Уже есть такая закрытая сессия с кодами — не дублируем.
+      for (final day in hystorySessions) {
+        for (final s in day.listSessions) {
+          if (s.id == ttId && s.hasScannedCodes) {
+            return false;
+          }
+        }
+      }
+
+      DateTime sessionTime = DateTime.now();
+      final dtRaw = (ttMap['DATE_TIME'] ?? '').toString();
+      // формат dd.mm.yyyy HH:mm
+      final m = RegExp(
+              r'(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})')
+          .firstMatch(dtRaw);
+      if (m != null) {
+        sessionTime = DateTime(
+          int.parse(m.group(3)!),
+          int.parse(m.group(2)!),
+          int.parse(m.group(1)!),
+          int.parse(m.group(4)!),
+          int.parse(m.group(5)!),
+        );
+      }
+
+      double lat = 0, lng = 0;
+      final gprs = (ttMap['GPRS'] ?? '').toString().split(',');
+      if (gprs.length >= 2) {
+        lat = double.tryParse(gprs[0].trim()) ?? 0;
+        lng = double.tryParse(gprs[1].trim()) ?? 0;
+      }
+
+      // День: ищем по календарной дате или создаём.
+      HystorySessions? day;
+      for (final d in hystorySessions) {
+        if (d.time.year == sessionTime.year &&
+            d.time.month == sessionTime.month &&
+            d.time.day == sessionTime.day) {
+          day = d;
+          break;
+        }
+      }
+      if (day == null) {
+        day = HystorySessions.init();
+        day.time = DateTime(sessionTime.year, sessionTime.month, sessionTime.day);
+        day.state = StateSession.close;
+        hystorySessions.add(day);
+        await _historyStore.insertNewDay(day);
+      }
+
+      final session = SessionScan.init();
+      session.id = ttId;
+      session.time = sessionTime;
+      session.state = StateSession.close;
+      session.isUploaded = true;
+      session.dataMatrix = codes;
+      session.position = Position(
+        latitude: lat,
+        longitude: lng,
+        timestamp: sessionTime,
+        accuracy: 0,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+        isMocked: false,
+        floor: null,
+      );
+      day.addSession(session);
+      await _historyStore.insertSessionForDay(day, session);
+      final dayId = day.driftDayRowId;
+      final sid = session.driftRowId;
+      if (dayId != null && sid != null) {
+        for (var i = 0; i < codes.length; i++) {
+          await _historyStore.appendScanLine(
+            dayId: dayId,
+            sessionDriftId: sid,
+            sortIndex: i,
+            code: codes[i],
+          );
+        }
+      }
+      return true;
+    } catch (e) {
+      Logger.w('_importSessionFromArchiveJson: $e');
+      return false;
+    }
   }
 
   /// Принудительная отправка всех неотправленных сессий
@@ -493,6 +709,15 @@ class UserRepository {
     Get.find<MainBloc>().add(CheckFirstLoginEvent());
     Get.find<MainBloc>().add(LoadRoutersEvent());
     await saveUserToLocal();
+    // Архив выгрузок с FTP → локально + история (после переустановки).
+    // Не блокируем вход надолго.
+    // ignore: unawaited_futures
+    restoreExportArchiveFromFtp().then((_) {
+      try {
+        Get.find<MainBloc>().add(LoadUnsentSessionsEvent());
+        Get.find<MainBloc>().add(GetDayProgressEvent());
+      } catch (_) {}
+    });
     return true;
   }
 

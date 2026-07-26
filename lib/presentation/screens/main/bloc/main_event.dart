@@ -130,3 +130,12 @@ class SetFreeModeEvent extends MainEvent {
   final bool isFreeMode;
   const SetFreeModeEvent({required this.isFreeMode});
 }
+
+/// повторная выгрузка одной сессии (перезапись на FTP)
+class ResendSessionEvent extends MainEvent {
+  final SessionScan session;
+  const ResendSessionEvent({required this.session});
+
+  @override
+  List<Object> get props => [session.id, session.time.microsecondsSinceEpoch];
+}

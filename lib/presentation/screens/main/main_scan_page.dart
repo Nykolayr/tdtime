@@ -618,9 +618,12 @@ class MainScanPageState extends State<MainScanPage> {
 
     // СВОБОДНЫЙ РЕЖИМ - используем отдельный виджет
     if (state.isFree) {
+      final status = Get.find<UserRepository>().getTodayUploadStatus();
       return FreeModeProgressWidget(
         completedTT: completed,
         unsentTT: unsent,
+        codesTotal: status['codesTotal'] as int? ?? 0,
+        codesPending: status['codesPending'] as int? ?? 0,
         isDayClosed: state.dayHystorySession.state == StateSession.close,
         onViewHistory: () {
           GoRouter.of(context).go('/main/history');
@@ -629,7 +632,6 @@ class MainScanPageState extends State<MainScanPage> {
             ? () async {
                 try {
                   bloc.add(ForceUploadAllSessionsEvent());
-                  // Показываем сообщение о начале отправки
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Отправка сессий...'),
@@ -641,9 +643,7 @@ class MainScanPageState extends State<MainScanPage> {
                     await showErrorAlert(
                       context,
                       'Ошибка отправки: $e',
-                      onOk: () {
-                        // Просто закрываем диалог, не делаем дополнительных действий
-                      },
+                      onOk: () {},
                     );
                   }
                 }
@@ -684,6 +684,19 @@ class MainScanPageState extends State<MainScanPage> {
             'Обработано: $completed из $total торговых точек',
             style: AppText.text12.copyWith(color: AppColor.white),
           ),
+          Builder(builder: (_) {
+            final status = Get.find<UserRepository>().getTodayUploadStatus();
+            final codesTotal = status['codesTotal'] as int? ?? 0;
+            final codesPending = status['codesPending'] as int? ?? 0;
+            return Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Кодов сохранено: $codesTotal'
+                '${codesPending > 0 ? ' (неотпр.: $codesPending)' : ''}',
+                style: AppText.text12.copyWith(color: AppColor.white),
+              ),
+            );
+          }),
           if (completed < total) ...[
             const Gap(4),
             Text(
@@ -694,7 +707,7 @@ class MainScanPageState extends State<MainScanPage> {
           if (unsent > 0) ...[
             const Gap(4),
             Text(
-              'Неотправлено: $unsent',
+              'Неотправлено ТТ: $unsent',
               style: AppText.text12.copyWith(color: Colors.red),
             ),
           ],
