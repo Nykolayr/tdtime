@@ -70,14 +70,9 @@ class UserRepository {
     // Проверяем, есть ли неотправленные сессии в предыдущих днях
     await _checkForUnsentSessions();
 
-    // Уже залогинен (после переустановки с сохранённым user в prefs — редко,
-    // но secure/local user может остаться при частичной очистке) — подтянем архив.
-    if (isReg) {
-      // ignore: unawaited_futures
-      restoreExportArchiveFromFtp();
-    }
-
-    Logger.i('lastDay init ${lastDay.toJson()}');
+    // Архив с FTP поднимаем из injects после регистрации Api — здесь не ждём сеть.
+    Logger.i(
+        'lastDay init sessions=${lastDay.listSessions.length} state=${lastDay.state}');
   }
 
   /// Новый «день» при смене маршрута (выбор дня недели).

@@ -306,6 +306,8 @@ class MainBloc extends Bloc<MainEvent, MainState> {
         todayRouters: repoRouters.todayRouters,
         curSession: repoUser.lastDay.listSessions.last,
         shouldShowDaySelection: false, // Скрываем выбор дня после начала сессии
+        isFree: repoRouters.todayRouters.isEmpty,
+        totalTT: repoRouters.todayRouters.length,
       ));
     }
   }
@@ -510,6 +512,8 @@ class MainBloc extends Bloc<MainEvent, MainState> {
       selectedMarketCenter: repo.todayRouters.isNotEmpty
           ? repo.todayRouters.first
           : MarketCenter.init(),
+      isFree: repo.todayRouters.isEmpty,
+      totalTT: repo.todayRouters.length,
     ));
   }
 

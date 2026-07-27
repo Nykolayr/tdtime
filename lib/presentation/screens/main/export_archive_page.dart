@@ -22,6 +22,7 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
   List<LocalExportFile> _files = [];
   bool _loading = true;
   bool _restoring = false;
+  bool _sharingZip = false;
   String? _error;
 
   @override
@@ -97,6 +98,39 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
     );
   }
 
+  Future<void> _shareAllZip() async {
+    if (_sharingZip || _files.isEmpty) return;
+    setState(() => _sharingZip = true);
+    try {
+      final zip = await ExportArchiveStore.buildZipForShare(_repo.user.id);
+      if (!mounted) return;
+      if (zip == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось собрать ZIP')),
+        );
+        return;
+      }
+      await Share.shareXFiles(
+        [
+          XFile(
+            zip.path,
+            mimeType: 'application/zip',
+            name: zip.uri.pathSegments.last,
+          ),
+        ],
+        subject: 'ТД Время — архив выгрузок',
+        text: 'Архив JSON выгрузок (${_files.length} файлов)',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка шаринга: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sharingZip = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -157,7 +191,7 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                               itemCount: _files.length,
                               separatorBuilder: (_, _) => const Gap(8),
                               itemBuilder: (context, index) {
@@ -223,6 +257,19 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
                             ),
                           ),
           ),
+          if (!_loading && _files.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: ButtonWide(
+                text: _sharingZip
+                    ? 'Сборка ZIP...'
+                    : 'Поделиться всем архивом (ZIP)',
+                iconPath: '',
+                opaqueBackground: true,
+                isEnable: !_sharingZip && !_restoring,
+                onPressed: _shareAllZip,
+              ),
+            ),
         ],
       ),
     );

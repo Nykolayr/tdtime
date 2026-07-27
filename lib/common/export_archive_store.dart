@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_easylogger/flutter_logger.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -112,6 +113,42 @@ class ExportArchiveStore {
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
     } catch (_) {}
     return null;
+  }
+
+  /// Собирает все локальные JSON в ZIP: `{день}/{имя}.json`.
+  static Future<File?> buildZipForShare(String userId) async {
+    final files = await listLocal(userId);
+    if (files.isEmpty) return null;
+
+    final archive = Archive();
+    for (final f in files) {
+      try {
+        final bytes = await File(f.path).readAsBytes();
+        if (bytes.isEmpty) continue;
+        archive.addFile(
+          ArchiveFile(
+            '${f.dayFolder}/${f.fileName}',
+            bytes.length,
+            bytes,
+          ),
+        );
+      } catch (e) {
+        Logger.w('buildZipForShare skip ${f.fileName}: $e');
+      }
+    }
+    if (archive.isEmpty) return null;
+
+    final encoded = ZipEncoder().encode(archive);
+    if (encoded == null || encoded.isEmpty) return null;
+
+    final tmp = await getTemporaryDirectory();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final out = File(
+      '${tmp.path}/tdtime_export_${_safeId(userId)}_$stamp.zip',
+    );
+    await out.writeAsBytes(encoded, flush: true);
+    Logger.i('buildZipForShare: ${out.path} (${files.length} json)');
+    return out;
   }
 }
 

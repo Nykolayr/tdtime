@@ -364,75 +364,78 @@ class Api {
     final result = <Map<String, dynamic>>[];
 
     try {
-      final connected = await ftpConnect.connect().timeout(_ftpTimeout);
-      if (connected != true) return result;
-      ftpConnect.supportIPV6 = true;
+      await () async {
+        final connected = await ftpConnect.connect().timeout(_ftpTimeout);
+        if (connected != true) return;
+        ftpConnect.supportIPV6 = true;
 
-      if (!await ftpConnect.changeDirectory('user_app')) return result;
-      if (!await ftpConnect.changeDirectory('archive')) return result;
-      final safeUser = userId.trim().replaceAll(RegExp(r'[^\w\-.]'), '_');
-      if (!await ftpConnect.changeDirectory(safeUser)) return result;
+        if (!await ftpConnect.changeDirectory('user_app')) return;
+        if (!await ftpConnect.changeDirectory('archive')) return;
+        final safeUser = userId.trim().replaceAll(RegExp(r'[^\w\-.]'), '_');
+        if (!await ftpConnect.changeDirectory(safeUser)) return;
 
-      final dayDirs = await ftpConnect.listDirectoryContentOnlyNames();
-      final cutoff = DateTime.now().subtract(Duration(days: days));
-      final wanted = <String>[];
-      for (final name in dayDirs) {
-        final clean = name.replaceAll('/', '').replaceAll('\\', '').trim();
-        if (clean.isEmpty || clean == '.' || clean == '..') continue;
-        final dt = DateTime.tryParse(clean);
-        if (dt == null) continue;
-        if (!dt.isBefore(DateTime(cutoff.year, cutoff.month, cutoff.day))) {
-          wanted.add(clean);
+        final dayDirs = await ftpConnect.listDirectoryContentOnlyNames();
+        final cutoff = DateTime.now().subtract(Duration(days: days));
+        final wanted = <String>[];
+        for (final name in dayDirs) {
+          final clean = name.replaceAll('/', '').replaceAll('\\', '').trim();
+          if (clean.isEmpty || clean == '.' || clean == '..') continue;
+          final dt = DateTime.tryParse(clean);
+          if (dt == null) continue;
+          if (!dt.isBefore(DateTime(cutoff.year, cutoff.month, cutoff.day))) {
+            wanted.add(clean);
+          }
         }
-      }
-      wanted.sort();
+        wanted.sort();
 
-      for (final day in wanted) {
-        if (!await ftpConnect.changeDirectory(day)) continue;
-        try {
-          final names = await ftpConnect.listDirectoryContentOnlyNames();
-          for (final rawName in names) {
-            final fileName =
-                rawName.replaceAll('/', '').replaceAll('\\', '').trim();
-            if (!fileName.endsWith('.json')) continue;
-            final tmp = await getTemporaryDirectory();
-            final local = File('${tmp.path}/restore_$fileName');
-            try {
-              if (await local.exists()) await local.delete();
-              await local.create();
-              final ok = await ftpConnect.downloadFile(fileName, local);
-              if (ok != true) continue;
-              final body = await local.readAsString();
-              final decoded = jsonDecode(body);
-              if (decoded is Map<String, dynamic>) {
-                result.add({
-                  ...decoded,
-                  '_archiveFileName': fileName,
-                  '_archiveDay': day,
-                  '_archiveBody': body,
-                });
-              } else if (decoded is Map) {
-                result.add({
-                  ...Map<String, dynamic>.from(decoded),
-                  '_archiveFileName': fileName,
-                  '_archiveDay': day,
-                  '_archiveBody': body,
-                });
-              }
-            } catch (e) {
-              logger.Logger.w('download archive $fileName: $e');
-            } finally {
+        for (final day in wanted) {
+          if (!await ftpConnect.changeDirectory(day)) continue;
+          try {
+            final names = await ftpConnect.listDirectoryContentOnlyNames();
+            for (final rawName in names) {
+              final fileName =
+                  rawName.replaceAll('/', '').replaceAll('\\', '').trim();
+              if (!fileName.endsWith('.json')) continue;
+              final tmp = await getTemporaryDirectory();
+              final local = File('${tmp.path}/restore_$fileName');
               try {
                 if (await local.exists()) await local.delete();
-              } catch (_) {}
+                await local.create();
+                final ok = await ftpConnect.downloadFile(fileName, local);
+                if (ok != true) continue;
+                final body = await local.readAsString();
+                final decoded = jsonDecode(body);
+                if (decoded is Map<String, dynamic>) {
+                  result.add({
+                    ...decoded,
+                    '_archiveFileName': fileName,
+                    '_archiveDay': day,
+                    '_archiveBody': body,
+                  });
+                } else if (decoded is Map) {
+                  result.add({
+                    ...Map<String, dynamic>.from(decoded),
+                    '_archiveFileName': fileName,
+                    '_archiveDay': day,
+                    '_archiveBody': body,
+                  });
+                }
+              } catch (e) {
+                logger.Logger.w('download archive $fileName: $e');
+              } finally {
+                try {
+                  if (await local.exists()) await local.delete();
+                } catch (_) {}
+              }
             }
+          } finally {
+            await ftpConnect.changeDirectory('..');
           }
-        } finally {
-          await ftpConnect.changeDirectory('..');
         }
-      }
 
-      await ftpConnect.disconnect();
+        await ftpConnect.disconnect();
+      }()
+          .timeout(const Duration(seconds: 45));
     } catch (e) {
       logger.Logger.e('downloadUserArchive: $e');
       try {

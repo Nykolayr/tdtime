@@ -10,7 +10,6 @@ import 'package:tdtime/common/last_scan_log.dart';
 import 'package:tdtime/common/tt_id_parser.dart';
 import 'package:tdtime/domain/models/hystory_sessions.dart';
 import 'package:tdtime/domain/models/market_center.dart';
-import 'package:tdtime/domain/models/session.dart';
 import 'package:tdtime/domain/models/week_routers.dart';
 import 'package:tdtime/domain/repository/routers_repository.dart';
 import 'package:tdtime/domain/repository/user_repository.dart';
@@ -122,21 +121,14 @@ class MainScanPageState extends State<MainScanPage> {
   /// Диалог о включении свободного режима
   Future<void> showFreeModeDialog() async {
     final user = Get.find<UserRepository>().user;
-    await showDialog(
-      context: context,
+    await showAppInfoAlert(
+      context,
+      title: 'Свободный режим',
+      message:
+          'В файле ${user.filePath} нет маршрутов для сегодняшнего дня. '
+          'Включён свободный режим работы.',
+      buttonText: 'Понятно',
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Свободный режим'),
-        content: Text(
-          'В файле ${user.filePath} нет маршрутов для сегодняшнего дня. Включен свободный режим работы.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Понятно'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -242,12 +234,9 @@ class MainScanPageState extends State<MainScanPage> {
     final codeController = TextEditingController();
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColor.blueFon,
-        title: Text(
-          'Ввод торговой точки',
-          style: AppText.medium16.copyWith(color: AppColor.white),
-        ),
+      builder: (context) => AppAlertDialog(
+        dark: true,
+        title: 'Ввод торговой точки',
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -256,64 +245,49 @@ class MainScanPageState extends State<MainScanPage> {
               Text(
                 'Введите название или код ТТ, либо отсканируйте QR-код:',
                 style: AppText.text14.copyWith(color: AppColor.white),
+                textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               BestFormField(
                 iconPath: 'assets/svg/account.svg',
                 hint: 'Название торговой точки',
                 controller: nameController,
                 validator: (_) => null,
               ),
-              const SizedBox(height: 12),
               BestFormField(
                 iconPath: 'assets/svg/qr_code.svg',
                 hint: 'Код ТТ (как при скане QR)',
                 controller: codeController,
                 validator: (_) => null,
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ButtonWide(
-                  text: 'Сканировать QR',
-                  iconPath: 'assets/svg/qr_code.svg',
-                  onPressed: () async {
-                    Navigator.of(context).pop();
-                    await _scanQRCode();
-                  },
-                ),
+              const SizedBox(height: 8),
+              ButtonWide(
+                text: 'Сканировать QR',
+                iconPath: 'assets/svg/qr_code.svg',
+                onPressed: () async {
+                  Navigator.of(context).pop();
+                  await _scanQRCode();
+                },
               ),
             ],
           ),
         ),
         actions: [
-          Row(
-            children: [
-              Expanded(
-                child: ButtonWide(
-                  text: 'Отмена',
-                  iconPath: 'assets/svg/exit.svg',
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ButtonWide(
-                  text: 'ОК',
-                  iconPath: 'assets/svg/start.svg',
-                  onPressed: () async {
-                    final code = codeController.text.trim();
-                    final name = nameController.text.trim();
-                    Navigator.of(context).pop();
-                    if (code.isNotEmpty) {
-                      await _processTTSelection(code);
-                    } else if (name.isNotEmpty) {
-                      await _processTTSelection(name);
-                    }
-                  },
-                ),
-              ),
-            ],
+          AppAlertButtonRow(
+            cancelText: 'Отмена',
+            confirmText: 'ОК',
+            onDarkBackground: true,
+            onCancel: () => Navigator.of(context).pop(),
+            onConfirm: () async {
+              final code = codeController.text.trim();
+              final name = nameController.text.trim();
+              Navigator.of(context).pop();
+              if (code.isNotEmpty) {
+                await _processTTSelection(code);
+              } else if (name.isNotEmpty) {
+                await _processTTSelection(name);
+              }
+            },
           ),
         ],
       ),
@@ -805,37 +779,67 @@ class MainScanPageState extends State<MainScanPage> {
   void _showUnsentSessionsDialog(MainState state) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Неотправленные сессии'),
+      builder: (context) => AppAlertDialog(
+        title: 'Неотправленные сессии',
         content: SizedBox(
           width: double.maxFinite,
-          child: ListView.builder(
+          child: ListView.separated(
             shrinkWrap: true,
             itemCount: state.unsentSessions.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
-              String dayKey = state.unsentSessions.keys.elementAt(index);
-              List<SessionScan> sessions = state.unsentSessions[dayKey]!;
+              final dayKey = state.unsentSessions.keys.elementAt(index);
+              final sessions = state.unsentSessions[dayKey]!;
 
-              return Card(
-                child: ListTile(
-                  title: Text('День: $dayKey'),
-                  subtitle: Text('Неотправленных сессий: ${sessions.length}'),
-                  trailing: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      bloc.add(UploadSessionsForDayEvent(dayKey: dayKey));
-                    },
-                    child: const Text('Отправить'),
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColor.blueFon2.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColor.blueFon.withValues(alpha: 0.25),
                   ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'День: $dayKey',
+                            style: AppText.medium14
+                                .copyWith(color: AppColor.blueFon),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Неотправленных: ${sessions.length}',
+                            style: AppText.table12,
+                          ),
+                        ],
+                      ),
+                    ),
+                    ButtonDialogAction(
+                      text: 'Отправить',
+                      width: 130,
+                      iconPath: 'assets/svg/reader.svg',
+                      onDarkBackground: false,
+                      onPressed: () {
+                        Navigator.pop(context);
+                        bloc.add(UploadSessionsForDayEvent(dayKey: dayKey));
+                      },
+                    ),
+                  ],
                 ),
               );
             },
           ),
         ),
         actions: [
-          TextButton(
+          ButtonDialogAction(
+            text: 'Закрыть',
+            iconPath: 'assets/svg/exit.svg',
             onPressed: () => Navigator.pop(context),
-            child: const Text('Закрыть'),
           ),
         ],
       ),
@@ -847,8 +851,7 @@ class MainScanPageState extends State<MainScanPage> {
     return BlocBuilder<MainBloc, MainState>(
         bloc: bloc,
         buildWhen: (previous, current) {
-          // Обновляем UI при изменении новых полей прогресса
-          bool shouldUpdate = previous.totalTT != current.totalTT ||
+          return previous.totalTT != current.totalTT ||
               previous.completedTT != current.completedTT ||
               previous.unsentTT != current.unsentTT ||
               previous.isTotalDay != current.isTotalDay ||
@@ -858,9 +861,12 @@ class MainScanPageState extends State<MainScanPage> {
               previous.dayHystorySession.listSessions.length !=
                   current.dayHystorySession.listSessions.length ||
               previous.dayHystorySession.state !=
-                  current.dayHystorySession.state;
-
-          return shouldUpdate;
+                  current.dayHystorySession.state ||
+              previous.isFree != current.isFree ||
+              previous.isLoading != current.isLoading ||
+              previous.todayRouters.length != current.todayRouters.length ||
+              previous.error != current.error ||
+              previous.errorShowMessage != current.errorShowMessage;
         },
         builder: (context, state) {
           return Scaffold(
@@ -935,8 +941,8 @@ class MainScanPageState extends State<MainScanPage> {
                             iconPath: 'assets/svg/qr_code.svg',
                             onPressed: _startRouteModeSession,
                           ),
-                        ] else if (state.isFree) ...[
-                          // СВОБОДНЫЙ РЕЖИМ - кнопка "Дальше"
+                        ] else ...[
+                          // Свободный режим или нет ТТ на сегодня — всегда кнопка.
                           ButtonWide(
                             text: 'Дальше',
                             iconPath: 'assets/svg/reader.svg',

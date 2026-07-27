@@ -9,6 +9,7 @@ import 'package:tdtime/domain/models/week_routers.dart';
 import 'package:tdtime/domain/repository/user_repository.dart';
 import 'package:tdtime/data/local_data.dart';
 import 'package:flutter_easylogger/flutter_logger.dart';
+import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 
 class RoutersRepository {
   static final RoutersRepository _instance = RoutersRepository._internal();
@@ -50,51 +51,47 @@ class RoutersRepository {
     errorMessage = '';
     isRouters = false;
 
-    // Сначала пытаемся загрузить с FTP (приоритет)
-    bool ftpSuccess = false;
+    // Холодный старт: сначала локалка (быстро → UI), FTP — в фоне.
+    // Иначе при плохой сети initMain ждёт FTP до runApp → «чёрный экран».
     try {
-      Logger.i('init: Пытаемся загрузить данные с FTP...');
-      await _loadFromFtp();
+      Logger.i('init: Загружаем данные из локального хранилища...');
+      await _loadFromLocal();
       if (marketCenters.isNotEmpty) {
-        Logger.i('init: Данные успешно загружены с FTP');
-        ftpSuccess = true;
+        Logger.i('init: Данные загружены из локального хранилища');
       } else {
-        Logger.w('init: FTP загрузка не дала результатов');
+        Logger.w('init: Локальных данных нет или они неполные');
       }
     } catch (e) {
-      Logger.e('init: Failed to load from FTP: $e');
-      Logger.w(
-          'init: FTP недоступен, пытаемся загрузить с локального хранилища');
+      Logger.e('init: Failed to load from local: $e');
     }
 
-    // Если FTP не удался, загружаем из локального хранилища
-    if (!ftpSuccess) {
-      try {
-        Logger.i('init: Загружаем данные из локального хранилища...');
-        await _loadFromLocal();
-        if (marketCenters.isNotEmpty) {
-          Logger.i('init: Данные загружены из локального хранилища');
-        } else {
-          Logger.w('init: Локальных данных нет или они неполные');
-        }
-      } catch (e) {
-        Logger.e('init: Failed to load from local: $e');
-      }
+    await _applyTodayRoutersFromCache();
+
+    // Если нет данных вообще, активируем свободный режим
+    if (marketCenters.isEmpty) {
+      Logger.i('init: Нет данных, активируем свободный режим');
+      marketCenters = [];
+      todayRouters = [];
+      isRouters = false;
     }
 
+    // ignore: unawaited_futures
+    _refreshFromFtpInBackground();
+
+    return true;
+  }
+
+  Future<void> _applyTodayRoutersFromCache() async {
     final today = getCurrentDay();
     final lastOpened = await loadLastOpenedWeekDay();
 
     if (lastOpened == null || lastOpened != today) {
-      // Новый день — обновляем todayRouters из weekRouters
       todayRouters = getMarketCentersForDay(day: today);
       await _saveTodayRouters();
-      // НЕ сохраняем lastOpenedWeekDay здесь, чтобы не мешать проверке первого входа
       if (lastOpened != null) {
         await saveLastOpenedWeekDay(today);
       }
     } else {
-      // День тот же — todayRouters из локалки
       final saved =
           await LocalData.loadListJson(key: LocalDataKey.todayRouters);
       if (saved.isNotEmpty && saved.first['error'] == null) {
@@ -104,22 +101,29 @@ class RoutersRepository {
       }
     }
 
-    // Устанавливаем флаг наличия роутеров на основе todayRouters
     isRouters = todayRouters.isNotEmpty;
-
-    // Восстанавливаем незавершенный день, если есть
     await restoreUnfinishedDay();
+  }
 
-    // Если нет данных вообще, активируем свободный режим
-    if (marketCenters.isEmpty) {
-      Logger.i('init: Нет данных, активируем свободный режим');
-      marketCenters = []; // Пустой список для свободного режима
-      todayRouters = []; // Пустой список для свободного режима
-      isRouters = false; // Нет роутеров - свободный режим
+  /// Обновление маршрутов с FTP после показа UI.
+  Future<void> _refreshFromFtpInBackground() async {
+    try {
+      Logger.i('init: фоновое обновление с FTP...');
+      await _loadFromFtp().timeout(const Duration(seconds: 20));
+      if (marketCenters.isEmpty) {
+        Logger.w('init: FTP не дал данных, остаёмся на локальных');
+        return;
+      }
+      await _applyTodayRoutersFromCache();
+      Logger.i('init: фоновый FTP успешен, ТЦ=${marketCenters.length}');
+      try {
+        if (Get.isRegistered<MainBloc>()) {
+          Get.find<MainBloc>().add(LoadRoutersEvent());
+        }
+      } catch (_) {}
+    } catch (e) {
+      Logger.w('init: фоновый FTP: $e');
     }
-
-    // Возвращаем true всегда - либо с данными, либо в свободном режиме
-    return true;
   }
 
   /// убираем выбранный ТЦ из списка точек на сегодня

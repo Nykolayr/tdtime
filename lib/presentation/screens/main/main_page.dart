@@ -43,20 +43,26 @@ class MainPageState extends State<MainPage> {
   }
 
   Future<void> _runFtpGate() async {
-    final api = Get.find<Api>();
-    final repo = Get.find<FtpConfigRepository>();
-    final c = await repo.getCredentials();
-    final ok = await api.testFtpConnection(c.host, c.login, c.password);
-    if (!mounted || ok) {
-      return;
+    try {
+      final api = Get.find<Api>();
+      final repo = Get.find<FtpConfigRepository>();
+      final c = await repo.getCredentials();
+      final ok = await api
+          .testFtpConnection(c.host, c.login, c.password)
+          .timeout(const Duration(seconds: 12), onTimeout: () => false);
+      if (!mounted || ok) {
+        return;
+      }
+      await showFtpUnavailableSheet(
+        context: context,
+        onGoToSettings: () {
+          onItemTapped(1);
+          pageController.jumpToPage(1);
+        },
+      );
+    } catch (_) {
+      // Не блокируем главный экран при сбое проверки FTP.
     }
-    await showFtpUnavailableSheet(
-      context: context,
-      onGoToSettings: () {
-        onItemTapped(1);
-        pageController.jumpToPage(1);
-      },
-    );
   }
 
   @override

@@ -5,6 +5,9 @@ import 'package:gap/gap.dart';
 
 import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
+import 'package:tdtime/presentation/widgets/alerts.dart';
+import 'package:tdtime/presentation/widgets/buttons.dart';
+import 'package:tdtime/presentation/widgets/text_field2.dart';
 
 class EditFileNameModal extends StatefulWidget {
   final String initialName;
@@ -50,18 +53,18 @@ class _EditFileNameModalState extends State<EditFileNameModal> {
           return true;
         },
         builder: (context, state) {
-          return AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Text('Изменить имя файла'),
+          return AppAlertDialog(
+            title: 'Изменить имя файла',
+            dark: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                BestFormField(
+                  iconPath: 'assets/svg/reader.svg',
+                  hint: 'Имя файла (без .json)',
                   controller: controller,
-                  decoration: const InputDecoration(
-                    labelText: 'Имя файла (без .json)',
-                  ),
+                  validator: (_) => null,
+                  isCapitalization: false,
                 ),
                 const Gap(10),
                 if (!state.isFileExist)
@@ -77,22 +80,16 @@ class _EditFileNameModalState extends State<EditFileNameModal> {
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Закрыть'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  if (controller.text.isNotEmpty) {
+              AppAlertButtonRow(
+                cancelText: 'Закрыть',
+                confirmText: state.isLoading ? '...' : 'Проверить',
+                onDarkBackground: true,
+                onCancel: () => Navigator.of(context).pop(),
+                onConfirm: () {
+                  if (controller.text.isNotEmpty && !state.isLoading) {
                     widget.onCheck(controller.text);
                   }
                 },
-                child: state.isLoading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Проверить'),
               ),
             ],
           );

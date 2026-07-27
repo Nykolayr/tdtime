@@ -412,15 +412,14 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
               ),
             ],
             const Gap(8),
-            TextButton(
+            ButtonDialogAction(
+              text: 'Закрыть',
+              iconPath: 'assets/svg/exit.svg',
+              onDarkBackground: true,
               onPressed: () {
                 _unfocusSheet();
                 Navigator.of(context).pop();
               },
-              child: Text(
-                'Закрыть',
-                style: AppText.text14.copyWith(color: AppColor.white),
-              ),
             ),
           ],
         ),

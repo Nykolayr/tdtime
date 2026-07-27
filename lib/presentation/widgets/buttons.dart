@@ -69,6 +69,127 @@ class ButtonWide extends StatelessWidget {
   }
 }
 
+/// Кнопка в диалогах — тот же вид, что [ButtonWide] («Дальше», «Закрыть рабочий день»).
+/// На светлом фоне диалога — сплошной [AppColor.blueFon]; на тёмном — как на главной.
+class ButtonDialogAction extends StatelessWidget {
+  final String text;
+  final VoidCallback onPressed;
+  final String iconPath;
+  final bool isEnable;
+  /// true — диалог на [AppColor.blueFon] (полупрозрачная, как [ButtonWide] на главной).
+  final bool onDarkBackground;
+  /// Компактный вид для двух кнопок в ряд: без иконки, шрифт меньше.
+  final bool compact;
+  final double? width;
+
+  const ButtonDialogAction({
+    required this.text,
+    required this.onPressed,
+    this.iconPath = '',
+    this.isEnable = true,
+    this.onDarkBackground = false,
+    this.compact = false,
+    this.width,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final w = width ?? double.infinity;
+    final bgColor = onDarkBackground
+        ? AppColor.black.withValues(alpha: 0.2)
+        : AppColor.blueFon;
+    final showIcon = !compact && iconPath.isNotEmpty;
+    return GestureDetector(
+      onTap: isEnable ? onPressed : null,
+      child: Opacity(
+        opacity: isEnable ? 1 : 0.45,
+        child: SizedBox(
+          width: w,
+          height: compact ? 44 : 50,
+          child: Stack(
+            alignment: AlignmentDirectional.center,
+            children: [
+              Container(
+                width: w,
+                height: compact ? 44 : 50,
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  border: AppDif.borderAll,
+                  borderRadius: AppDif.borderRadius10,
+                ),
+              ),
+              Center(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showIcon) SvgPicture.asset(iconPath, width: 20),
+                    if (showIcon) const Gap(10),
+                    Flexible(
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        style: (compact ? AppText.button12 : AppText.button16)
+                            .copyWith(color: AppColor.white),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Две кнопки в ряд (Отмена / Подтвердить) — без иконок, меньший шрифт.
+class AppAlertButtonRow extends StatelessWidget {
+  final String cancelText;
+  final String confirmText;
+  final VoidCallback onCancel;
+  final VoidCallback onConfirm;
+  final bool onDarkBackground;
+
+  const AppAlertButtonRow({
+    required this.cancelText,
+    required this.confirmText,
+    required this.onCancel,
+    required this.onConfirm,
+    this.onDarkBackground = false,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: ButtonDialogAction(
+            text: cancelText,
+            compact: true,
+            onDarkBackground: onDarkBackground,
+            onPressed: onCancel,
+          ),
+        ),
+        const Gap(8),
+        Expanded(
+          child: ButtonDialogAction(
+            text: confirmText,
+            compact: true,
+            onDarkBackground: onDarkBackground,
+            onPressed: onConfirm,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// общий класс для кнопок приложения
 class ButtonSelf extends StatelessWidget {
   final String text;

@@ -9,6 +9,7 @@ import 'package:tdtime/presentation/screens/main/widget.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
 import 'package:tdtime/presentation/widgets/app_bar.dart';
 import 'package:tdtime/presentation/widgets/buttons.dart';
+import 'package:tdtime/presentation/widgets/alerts.dart';
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
@@ -101,28 +102,16 @@ class _HistoryPageState extends State<HistoryPage> {
             onResend: session.state == StateSession.close &&
                     session.hasScannedCodes
                 ? () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Повторная выгрузка'),
-                        content: Text(
+                    final ok = await showAppConfirmAlert(
+                      context,
+                      title: 'Повторная выгрузка',
+                      message:
                           'Сформировать файл для ТТ ${session.id} и '
                           'отправить на FTP?\n'
                           'Если файл уже есть — будет перезаписан.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Отмена'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Выгрузить'),
-                          ),
-                        ],
-                      ),
+                      confirmText: 'Выгрузить',
                     );
-                    if (ok == true) {
+                    if (ok) {
                       bloc.add(ResendSessionEvent(session: session));
                     }
                   }
@@ -152,26 +141,15 @@ class _HistoryPageState extends State<HistoryPage> {
         text: 'Отправить все',
         iconPath: 'assets/svg/start.svg',
         onPressed: () async {
-          bool? shouldUpload = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Отправка сессий'),
-              content: const Text(
-                  'Вы уверены, что хотите отправить все неотправленные сессии?'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Отмена'),
-                ),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Отправить'),
-                ),
-              ],
-            ),
+          final shouldUpload = await showAppConfirmAlert(
+            context,
+            title: 'Отправка сессий',
+            message:
+                'Вы уверены, что хотите отправить все неотправленные сессии?',
+            confirmText: 'Отправить',
           );
 
-          if (shouldUpload == true) {
+          if (shouldUpload) {
             bloc.add(ForceUploadAllSessionsEvent());
           }
         },

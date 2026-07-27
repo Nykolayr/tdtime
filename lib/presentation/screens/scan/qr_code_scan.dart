@@ -9,7 +9,9 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:tdtime/common/camera_scan_diagnostics.dart';
 import 'package:tdtime/common/last_scan_log.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
+import 'package:tdtime/presentation/widgets/alerts.dart';
 import 'package:tdtime/presentation/widgets/app_bar.dart';
+import 'package:tdtime/presentation/widgets/buttons.dart';
 
 /// Сканирование QR торговой точки: только QR, устойчивое чтение.
 const List<BarcodeFormat> kTtQrScanFormats = [BarcodeFormat.qrCode];
@@ -296,34 +298,27 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
 
     if (!mounted || _isClosing) return;
 
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColor.blueFon2,
-        title: Text(
-          'Ошибка камеры',
-          style: AppText.medium16.copyWith(color: AppColor.white),
-        ),
-        content: SingleChildScrollView(
-          child: SelectableText(
-            diagnostics.toDisplayText(),
-            style: AppText.text12.copyWith(
-              color: AppColor.white,
-              fontFamily: 'monospace',
-            ),
+    await showAppContentAlert(
+      context,
+      title: 'Ошибка камеры',
+      dark: true,
+      content: SingleChildScrollView(
+        child: SelectableText(
+          diagnostics.toDisplayText(),
+          style: AppText.text12.copyWith(
+            color: AppColor.white,
+            fontFamily: 'monospace',
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Закрыть',
-              style: AppText.medium14.copyWith(color: AppColor.cyan),
-            ),
-          ),
-        ],
       ),
+      actions: [
+        ButtonDialogAction(
+          text: 'Закрыть',
+          iconPath: 'assets/svg/exit.svg',
+          onDarkBackground: true,
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
     );
   }
 

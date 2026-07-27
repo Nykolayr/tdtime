@@ -29,6 +29,16 @@ Future initMain() async {
     return 'appDatabase $e';
   }
 
+  // FTP/Api до репозиториев: иначе init/restore падают на Get.find.
+  try {
+    Get.put<FtpConfigRepository>(FtpConfigRepository());
+    Get.put<DioClient>(DioClient(Dio()));
+    Get.put<Api>(Api());
+  } catch (e) {
+    Logger.e('DioClient = $e');
+    return 'DioClient $e';
+  }
+
   try {
     await Get.putAsync(() async {
       final userRepository = UserRepository();
@@ -47,8 +57,8 @@ Future initMain() async {
       return routersRepository;
     });
   } catch (e) {
-    Logger.e('UserRepository = $e');
-    return 'user $e';
+    Logger.e('RoutersRepository = $e');
+    return 'routers $e';
   }
 
   try {
@@ -63,14 +73,6 @@ Future initMain() async {
   }
 
   try {
-    Get.put<FtpConfigRepository>(FtpConfigRepository());
-    Get.put<DioClient>(DioClient(Dio()));
-    Get.put<Api>(Api());
-  } catch (e) {
-    Logger.e('DioClient = $e');
-    return 'DioClient $e';
-  }
-  try {
     Get.put<AuthBloc>(AuthBloc());
   } catch (e) {
     Logger.e('AuthBloc = $e');
@@ -81,5 +83,18 @@ Future initMain() async {
     Logger.e('mainbloc = $e');
     return 'bloc $e';
   }
+
+  // Архив с FTP — только после DI, в фоне (не блокирует первый кадр).
+  final userRepo = Get.find<UserRepository>();
+  if (userRepo.isReg) {
+    // ignore: unawaited_futures
+    userRepo.restoreExportArchiveFromFtp().then((_) {
+      try {
+        Get.find<MainBloc>().add(LoadUnsentSessionsEvent());
+        Get.find<MainBloc>().add(GetDayProgressEvent());
+      } catch (_) {}
+    });
+  }
+
   return '';
 }
