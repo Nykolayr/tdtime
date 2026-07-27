@@ -9,6 +9,7 @@ import 'package:tdtime/domain/repository/port_matrix_repository.dart';
 import 'package:tdtime/domain/models/user.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
 import 'package:tdtime/domain/repository/user_repository.dart';
+import 'package:tdtime/presentation/screens/main/export_archive_page.dart';
 import 'package:tdtime/presentation/screens/auth/bloc/auth_bloc.dart';
 import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 import 'package:tdtime/presentation/screens/scan/qr_code_scan.dart';
@@ -199,6 +200,45 @@ class SettingsPageState extends State<SettingsPage> {
                         onPressed: () async {
                           await showFtpSettingsSheet(context);
                           await _loadFtpDisplayHost();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const Gap(15),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColor.blueFon2,
+                    borderRadius: AppDif.borderRadius10,
+                    border: Border.all(
+                        color: AppColor.white.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Архив выгрузок',
+                        style:
+                            AppText.medium14.copyWith(color: AppColor.white),
+                      ),
+                      const Gap(6),
+                      Text(
+                        'JSON за 7 дней: просмотр, копирование, отправка. '
+                        'Можно обновить с FTP.',
+                        style: AppText.text12.copyWith(color: AppColor.white),
+                      ),
+                      const Gap(10),
+                      ButtonWide(
+                        text: 'Открыть архив',
+                        iconPath: 'assets/svg/reader.svg',
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ExportArchivePage(),
+                            ),
+                          );
                         },
                       ),
                     ],
