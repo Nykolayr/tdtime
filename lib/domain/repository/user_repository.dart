@@ -163,7 +163,7 @@ class UserRepository {
   String _ftpFileNameFor(SessionScan session) =>
       '${session.id}_${session.time.microsecondsSinceEpoch}.json';
 
-  /// Выгрузка на FTP (user_app + archive) и локальный архив JSON.
+  /// Выгрузка на FTP (боевой user_app) + локальный архив со статусом FTP.
   Future<String> _uploadSessionToFtp(SessionScan session) async {
     if (!_isSessionReadyForUpload(session)) {
       Logger.w(
@@ -179,29 +179,52 @@ class UserRepository {
 
     final fileName = _ftpFileNameFor(session);
     final dayFolder = ExportArchiveStore.dateFolder(session.time);
-    // Локальный архив всегда — даже если FTP упадёт, JSON останется на устройстве.
+    // Локальный архив до FTP — статус pending, потом обновим.
     try {
       await ExportArchiveStore.save(
         userId: user.id,
         fileName: fileName,
         jsonBody: jsonEncode(payload),
         at: session.time,
+        ftpStatus: ExportFtpStatus.pending,
       );
     } catch (e) {
       Logger.w('Локальный архив JSON: $e');
     }
 
-    return Api().uploadSessionExport(
+    final answer = await Api().uploadSessionExport(
       data: payload,
       fileName: fileName,
       userId: user.id,
       dayFolder: dayFolder,
     );
+
+    try {
+      await ExportArchiveStore.updateFtpStatus(
+        userId: user.id,
+        fileName: fileName,
+        at: session.time,
+        status: answer.isEmpty
+            ? ExportFtpStatus.success
+            : ExportFtpStatus.failed,
+        error: answer.isEmpty ? null : answer,
+      );
+    } catch (e) {
+      Logger.w('Локальный архив: статус FTP: $e');
+    }
+
+    return answer;
   }
 
   /// Отправка всех неотправленных сессий для конкретного дня
   Future<String> uploadSessionsForDay(String dayKey) async {
     Logger.i('Отправка сессий для дня: $dayKey');
+
+    try {
+      hystorySessions = await _historyStore.loadAllDays();
+    } catch (e) {
+      Logger.w('uploadSessionsForDay: reload history: $e');
+    }
 
     int successCount = 0;
     int failCount = 0;
@@ -237,11 +260,13 @@ class UserRepository {
       }
     }
 
+    if (successCount == 0 && failCount == 0) {
+      return 'Нет сессий для выгрузки за этот день';
+    }
     if (failCount == 0) {
       return '';
-    } else {
-      return 'Отправлено: $successCount, Ошибок: $failCount. Последняя ошибка: $lastError';
     }
+    return 'Отправлено: $successCount, Ошибок: $failCount. Последняя ошибка: $lastError';
   }
 
   /// удаление сессии
@@ -312,8 +337,8 @@ class UserRepository {
     String answer = '';
     try {
       answer = await _uploadSessionToFtp(session)
-          .timeout(const Duration(seconds: 25), onTimeout: () {
-        return 'FTP: таймаут 25 сек';
+          .timeout(const Duration(seconds: 55), onTimeout: () {
+        return 'FTP: таймаут 55 сек';
       });
     } catch (e) {
       answer = e.toString();
@@ -342,7 +367,7 @@ class UserRepository {
     }
 
     try {
-      await _retryFailedUploads().timeout(const Duration(seconds: 15));
+      await _retryFailedUploads().timeout(const Duration(seconds: 90));
     } catch (e) {
       Logger.w('closeDay: retry выгрузки прерван/ошибка: $e');
     }
@@ -579,6 +604,12 @@ class UserRepository {
   Future<String> forceUploadAllSessions() async {
     Logger.i('Принудительная отправка всех неотправленных сессий...');
 
+    try {
+      hystorySessions = await _historyStore.loadAllDays();
+    } catch (e) {
+      Logger.w('forceUpload: reload history: $e');
+    }
+
     int successCount = 0;
     int failCount = 0;
     String lastError = '';
@@ -609,11 +640,13 @@ class UserRepository {
       }
     }
 
+    if (successCount == 0 && failCount == 0) {
+      return 'Нет неотправленных сессий с кодами';
+    }
     if (failCount == 0) {
       return '';
-    } else {
-      return 'Отправлено: $successCount, Ошибок: $failCount. Последняя ошибка: $lastError';
     }
+    return 'Отправлено: $successCount, Ошибок: $failCount. Последняя ошибка: $lastError';
   }
 
   /// Добавление сессии

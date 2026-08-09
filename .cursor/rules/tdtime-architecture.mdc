@@ -1,0 +1,21 @@
+---
+description: Внутренняя карта архитектуры и флоу TDtime для агента. Перед правками FTP/сессий — сверяться. Код только после утверждения плана.
+alwaysApply: true
+---
+
+# TDtime — архитектура (agent-only)
+
+См. также `.cursor/tdtime-architecture.md`.
+
+## Кто что смотрит
+- `user_app/*.json` — заказчик / 1С (единственный боевой канал).
+- `user_app/archive/...` — наш бэкап, не критерий «выгрузился».
+- Локальный `ExportArchiveStore` + sidecar `.ftp.json` — статус FTP для разбора.
+
+## Флоу закрытия ТТ
+`closeSession` → локально close → локальный архив (pending) → `uploadSessionExport` (user_app) → обновить статус FTP → `isUploaded` только при успехе user_app. Archive FTP — отдельная сессия, best-effort.
+
+## Процесс агента
+Обсуждение → план → утверждение → код.  
+APK только по явной просьбе → `D:\Temp\tdtime_1_{build}.apk`.  
+См. `agent-discipline.mdc` и `no-apk-without-request.mdc`.

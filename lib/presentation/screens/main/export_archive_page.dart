@@ -90,9 +90,11 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
       MaterialPageRoute<void>(
         builder: (_) => _ExportFileDetailPage(
           title: file.fileName,
-          subtitle: file.dayFolder,
+          subtitle: '${file.dayFolder} · ${file.ftpStatusLabel}',
           body: body,
           path: file.path,
+          ftpStatus: file.ftpStatus,
+          ftpError: file.ftpError,
         ),
       ),
     );
@@ -241,12 +243,39 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
                                                             alpha: 0.75),
                                                   ),
                                                 ),
+                                                const Gap(4),
+                                                Text(
+                                                  f.ftpStatusLabel,
+                                                  style: AppText.text10
+                                                      .copyWith(
+                                                    color: _ftpStatusColor(
+                                                        f.ftpStatus),
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                if (f.ftpStatus ==
+                                                        ExportFtpStatus
+                                                            .failed &&
+                                                    (f.ftpError ?? '')
+                                                        .isNotEmpty)
+                                                  Text(
+                                                    f.ftpError!,
+                                                    style: AppText.text10
+                                                        .copyWith(
+                                                      color: AppColor.redError,
+                                                    ),
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
                                               ],
                                             ),
                                           ),
-                                          const Icon(
-                                            Icons.chevron_right,
-                                            color: AppColor.white,
+                                          Icon(
+                                            _ftpStatusIcon(f.ftpStatus),
+                                            color:
+                                                _ftpStatusColor(f.ftpStatus),
+                                            size: 22,
                                           ),
                                         ],
                                       ),
@@ -279,6 +308,28 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(dt.day)}.${two(dt.month)} ${two(dt.hour)}:${two(dt.minute)}';
   }
+
+  Color _ftpStatusColor(ExportFtpStatus status) {
+    switch (status) {
+      case ExportFtpStatus.success:
+        return AppColor.green;
+      case ExportFtpStatus.failed:
+        return AppColor.redError;
+      case ExportFtpStatus.pending:
+        return AppColor.yellow;
+    }
+  }
+
+  IconData _ftpStatusIcon(ExportFtpStatus status) {
+    switch (status) {
+      case ExportFtpStatus.success:
+        return Icons.cloud_done;
+      case ExportFtpStatus.failed:
+        return Icons.cloud_off;
+      case ExportFtpStatus.pending:
+        return Icons.cloud_upload;
+    }
+  }
 }
 
 class _ExportFileDetailPage extends StatelessWidget {
@@ -286,12 +337,16 @@ class _ExportFileDetailPage extends StatelessWidget {
   final String subtitle;
   final String body;
   final String path;
+  final ExportFtpStatus ftpStatus;
+  final String? ftpError;
 
   const _ExportFileDetailPage({
     required this.title,
     required this.subtitle,
     required this.body,
     required this.path,
+    required this.ftpStatus,
+    this.ftpError,
   });
 
   Future<void> _copy(BuildContext context) async {
@@ -324,11 +379,24 @@ class _ExportFileDetailPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                subtitle,
-                style: AppText.text12.copyWith(
-                  color: AppColor.white.withValues(alpha: 0.8),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subtitle,
+                    style: AppText.text12.copyWith(
+                      color: AppColor.white.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  if (ftpStatus == ExportFtpStatus.failed &&
+                      (ftpError ?? '').isNotEmpty) ...[
+                    const Gap(6),
+                    Text(
+                      ftpError!,
+                      style: AppText.text12.copyWith(color: AppColor.redError),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

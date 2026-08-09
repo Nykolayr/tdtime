@@ -10,7 +10,8 @@ import 'package:tdtime/domain/repository/ftp_config_repository.dart';
 import 'package:flutter_easylogger/flutter_logger.dart' as logger;
 
 class Api {
-  static const Duration _ftpTimeout = Duration(seconds: 12);
+  /// Таймаут одной FTP-операции (мобильные сети часто медленнее 12с).
+  static const Duration _ftpTimeout = Duration(seconds: 30);
 
   Future<FtpCredentials> _credentials() async {
     return Get.find<FtpConfigRepository>().getCredentials();
@@ -47,9 +48,8 @@ class Api {
     }
   }
 
-  /// выгрузка сессии — никогда не зависает дольше [_ftpTimeout].
-  /// Пустой DataMatrix на FTP не отправляется.
-  /// Успех только если uploadFile == true и размер на сервере > 0 и совпадает с локальным.
+  /// Legacy-выгрузка только в user_app (без archive).
+  /// Успех = uploadFile == true; SIZE — мягкая проверка (не удаляем файл при SIZE fail).
   Future<String> uploadHystorySessionsToFtp(
       Map<String, dynamic> data, String fileName) async {
     final ttInfo = data['TT_INFO'];
@@ -68,7 +68,6 @@ class Api {
     }
 
     final c = await _credentials();
-    logger.Logger.i('data == $jsonData');
     logger.Logger.i('fileName == $fileName');
     logger.Logger.i('Подключение к FTP: ${c.host} с пользователем ${c.login}');
 
@@ -84,21 +83,10 @@ class Api {
     File? tempFile;
     try {
       return await () async {
-        logger.Logger.i('Подключение к FTP серверу...');
-
-        final connected = await ftpConnect.connect().timeout(
-          _ftpTimeout,
-          onTimeout: () {
-            throw TimeoutException(
-              'FTP подключение превысило таймаут ${_ftpTimeout.inSeconds} секунд',
-              _ftpTimeout,
-            );
-          },
-        );
+        final connected = await ftpConnect.connect().timeout(_ftpTimeout);
         if (!connected) {
           return 'Ошибка: FTP connect вернул false';
         }
-        logger.Logger.i('Успешное подключение к FTP!');
 
         final directory = await getTemporaryDirectory();
         tempFile = File('${directory.path}/$fileName');
@@ -108,7 +96,6 @@ class Api {
         if (localSize <= 0) {
           return 'Отказ: локальный temp-файл пустой (0 байт)';
         }
-        logger.Logger.i('Локальный файл готов: $localSize байт');
 
         ftpConnect.supportIPV6 = true;
         final cwdOk =
@@ -117,52 +104,23 @@ class Api {
           return 'Ошибка: не удалось перейти в каталог user_app';
         }
 
-        // ftpconnect: Future<bool> — false без exception = тихий провал.
-        final uploaded = await ftpConnect
-            .uploadFileWithRetry(
-              tempFile!,
-              pRetryCount: 2,
-            )
-            .timeout(_ftpTimeout);
-        if (!uploaded) {
-          await _tryDeleteRemote(ftpConnect, fileName);
-          return 'Ошибка: uploadFile вернул false (файл не передан)';
-        }
+        final verifyErr = await _uploadAndVerify(
+          ftpConnect,
+          tempFile!,
+          fileName,
+          localSize,
+        );
+        if (verifyErr != null) return verifyErr;
 
-        // STOR может оставить 0-байтный stub при обрыве — проверяем размер на сервере.
-        final remoteSize =
-            await ftpConnect.sizeFile(fileName).timeout(_ftpTimeout);
-        logger.Logger.i(
-            'Размер на FTP: remote=$remoteSize, local=$localSize');
-        if (remoteSize <= 0) {
-          await _tryDeleteRemote(ftpConnect, fileName);
-          return 'Ошибка: на FTP файл пустой или отсутствует (size=$remoteSize)';
-        }
-        if (remoteSize != localSize) {
-          await _tryDeleteRemote(ftpConnect, fileName);
-          return 'Ошибка: размер на FTP ($remoteSize) ≠ локальному ($localSize)';
-        }
-
-        logger.Logger.i('Файл успешно загружен на FTP!');
         await ftpConnect.disconnect();
         await tempFile!.delete();
         tempFile = null;
         return '';
       }()
-          .timeout(
-        Duration(seconds: _ftpTimeout.inSeconds + 8),
-        onTimeout: () {
-          throw TimeoutException(
-            'FTP операция превысила таймаут',
-            _ftpTimeout,
-          );
-        },
-      );
+          .timeout(Duration(seconds: _ftpTimeout.inSeconds + 15));
     } catch (e) {
       logger.Logger.e('Ошибка FTP подключения: $e');
-      try {
-        await _tryDeleteRemote(ftpConnect, fileName);
-      } catch (_) {}
+      // Не удаляем remote в catch: STOR мог уже пройти.
       try {
         await ftpConnect.disconnect();
       } catch (_) {}
@@ -185,8 +143,7 @@ class Api {
     }
   }
 
-  /// Загрузка в user_app (для 1С) + копия в archive/{userId}/{date}/.
-  /// Если файл уже есть — перезапись (STOR).
+  /// Боевая загрузка в user_app (для 1С). Копия в archive/ — отдельно, best-effort.
   Future<String> uploadSessionExport({
     required Map<String, dynamic> data,
     required String fileName,
@@ -218,7 +175,7 @@ class Api {
 
     File? tempFile;
     try {
-      return await () async {
+      final liveResult = await () async {
         final connected = await ftpConnect.connect().timeout(_ftpTimeout);
         if (connected != true) {
           return 'Ошибка: FTP connect вернул false';
@@ -233,7 +190,6 @@ class Api {
           return 'Отказ: локальный temp-файл пустой (0 байт)';
         }
 
-        // 1) Боевой каталог для 1С
         final cwdUser =
             await ftpConnect.changeDirectory('user_app').timeout(_ftpTimeout);
         if (!cwdUser) {
@@ -248,32 +204,29 @@ class Api {
         );
         if (liveOk != null) return liveOk;
 
-        // 2) Архив: user_app/archive/{userId}/{day}/
-        final archErr = await _ensureArchivePath(
-          ftpConnect,
-          userId: userId,
-          dayFolder: dayFolder,
-        );
-        if (archErr != null) {
-          logger.Logger.w('Архив FTP: $archErr (боевой файл уже отправлен)');
-        } else {
-          final archOk = await _uploadAndVerify(
-            ftpConnect,
-            tempFile!,
-            fileName,
-            localSize,
-          );
-          if (archOk != null) {
-            logger.Logger.w('Копия в archive не удалась: $archOk');
-          }
-        }
-
         await ftpConnect.disconnect();
-        await tempFile!.delete();
-        tempFile = null;
         return '';
       }()
           .timeout(Duration(seconds: _ftpTimeout.inSeconds + 20));
+
+      if (liveResult.isNotEmpty) {
+        return liveResult;
+      }
+
+      // Наш бэкап archive/ — отдельная сессия, не влияет на успех для 1С.
+      try {
+        await _uploadArchiveCopy(
+          credentials: c,
+          tempFile: tempFile!,
+          fileName: fileName,
+          userId: userId,
+          dayFolder: dayFolder,
+        ).timeout(const Duration(seconds: 45));
+      } catch (e) {
+        logger.Logger.w('Архив FTP (не критично): $e');
+      }
+
+      return '';
     } catch (e) {
       logger.Logger.e('uploadSessionExport: $e');
       try {
@@ -289,24 +242,99 @@ class Api {
     }
   }
 
+  Future<void> _uploadArchiveCopy({
+    required FtpCredentials credentials,
+    required File tempFile,
+    required String fileName,
+    required String userId,
+    required String dayFolder,
+  }) async {
+    final ftp = FTPConnect(
+      credentials.host,
+      user: credentials.login,
+      pass: credentials.password,
+      securityType: SecurityType.ftp,
+      port: 21,
+      showLog: true,
+    );
+    try {
+      final connected = await ftp.connect().timeout(_ftpTimeout);
+      if (connected != true) return;
+      ftp.supportIPV6 = true;
+      if (!await ftp.changeDirectory('user_app').timeout(_ftpTimeout)) return;
+
+      final archErr = await _ensureArchivePath(
+        ftp,
+        userId: userId,
+        dayFolder: dayFolder,
+      );
+      if (archErr != null) {
+        logger.Logger.w('Архив FTP: $archErr');
+        return;
+      }
+
+      final localSize = await tempFile.length();
+      final archOk = await _uploadAndVerify(
+        ftp,
+        tempFile,
+        fileName,
+        localSize,
+      );
+      if (archOk != null) {
+        logger.Logger.w('Копия в archive не удалась: $archOk');
+      }
+    } finally {
+      try {
+        await ftp.disconnect();
+      } catch (_) {}
+    }
+  }
+
   Future<String?> _uploadAndVerify(
     FTPConnect ftp,
     File file,
     String fileName,
     int localSize,
   ) async {
-    // Если файл есть — STOR перезапишет (требование заказчика).
     final uploaded = await ftp
         .uploadFileWithRetry(file, pRetryCount: 2)
         .timeout(_ftpTimeout);
     if (!uploaded) {
-      await _tryDeleteRemote(ftp, fileName);
       return 'Ошибка: uploadFile вернул false';
     }
-    final remoteSize = await ftp.sizeFile(fileName).timeout(_ftpTimeout);
-    if (remoteSize <= 0 || remoteSize != localSize) {
+    return _verifyRemoteSize(ftp, fileName, localSize);
+  }
+
+  /// SIZE после STOR. Удаляем remote только при явном пустом stub (0 байт).
+  /// SIZE=-1 / ошибка / несовпадение — warning, файл не трогаем.
+  Future<String?> _verifyRemoteSize(
+    FTPConnect ftp,
+    String fileName,
+    int localSize,
+  ) async {
+    int remoteSize;
+    try {
+      remoteSize = await ftp.sizeFile(fileName).timeout(_ftpTimeout);
+    } catch (e) {
+      logger.Logger.w(
+          'SIZE недоступен для $fileName ($e) — считаем STOR успешным');
+      return null;
+    }
+    logger.Logger.i('Размер на FTP: remote=$remoteSize, local=$localSize');
+
+    if (remoteSize == 0) {
       await _tryDeleteRemote(ftp, fileName);
-      return 'Ошибка: размер на FTP ($remoteSize) ≠ локальному ($localSize)';
+      return 'Ошибка: на FTP файл пустой (0 байт)';
+    }
+    if (remoteSize < 0) {
+      logger.Logger.w(
+          'SIZE=$remoteSize для $fileName — принимаем выгрузку без сверки');
+      return null;
+    }
+    if (remoteSize != localSize) {
+      logger.Logger.w(
+          'SIZE ($remoteSize) ≠ local ($localSize) для $fileName — не удаляем remote');
+      return null;
     }
     return null;
   }
@@ -496,13 +524,21 @@ class Api {
           throw StateError('uploadFile вернул false');
         }
 
-        final remoteSize = await ftpConnect.sizeFile(fileName);
-        if (remoteSize <= 0 || remoteSize != localSize) {
-          try {
-            await ftpConnect.deleteFile(fileName);
-          } catch (_) {}
-          throw StateError(
-              'Размер на FTP некорректен: remote=$remoteSize local=$localSize');
+        try {
+          final remoteSize = await ftpConnect.sizeFile(fileName);
+          if (remoteSize == 0) {
+            try {
+              await ftpConnect.deleteFile(fileName);
+            } catch (_) {}
+            throw StateError('На FTP пустой stub (0 байт)');
+          }
+          if (remoteSize > 0 && remoteSize != localSize) {
+            logger.Logger.w(
+                'routes SIZE remote=$remoteSize local=$localSize — оставляем файл');
+          }
+        } catch (e) {
+          if (e is StateError) rethrow;
+          logger.Logger.w('routes SIZE недоступен: $e — оставляем файл');
         }
 
         await ftpConnect.disconnect();

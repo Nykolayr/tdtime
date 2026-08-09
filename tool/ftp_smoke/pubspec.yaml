@@ -1,0 +1,7 @@
+name: ftp_smoke
+description: Isolated FTP upload smoke test for tdtime
+publish_to: none
+environment:
+  sdk: ^3.5.0
+dependencies:
+  ftpconnect: ^2.0.10

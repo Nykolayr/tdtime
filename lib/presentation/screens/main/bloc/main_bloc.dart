@@ -424,44 +424,42 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     emit(state.copyWith(isLoading: true));
     UserRepository repo = Get.find<UserRepository>();
 
-    String answer = await repo.forceUploadAllSessions();
-    emit(state.copyWith(isLoading: false));
-
-    if (answer.isNotEmpty) {
-      emit(state.copyWith(error: answer));
-      await Future.delayed(const Duration(seconds: 5));
-      emit(state.copyWith(error: ''));
-    } else {
-      // После успешной отправки обновляем состояние
-      Map<String, dynamic> unsentSessions = repo.getAllUnsentSessions();
-      RoutersRepository routersRepo = Get.find<RoutersRepository>();
-      Map<String, dynamic> progress = routersRepo.getDayProgress();
-
-      // Обновляем новые поля прогресса
-      int totalTT = routersRepo.todayRouters.length;
-      int completedTT = repo.lastDay.listSessions.length;
-      int unsentTT = 0; // После успешной отправки неотправленных нет
-      bool isTotalDay = completedTT == totalTT;
-      bool hasUnsentSessions =
-          false; // После успешной отправки неотправленных нет
-
-      emit(state.copyWith(
-        dayHystorySession: repo.lastDay,
-        curSession: repo.lastDay.listSessions.isNotEmpty
-            ? repo.lastDay.listSessions.last
-            : SessionScan.init(),
-        unsentSessions:
-            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
-        hasUnsentSessions:
-            hasUnsentSessions, // Принудительно устанавливаем false
-        dayProgress: progress,
-        // Обновляем новые поля прогресса
-        totalTT: totalTT,
-        completedTT: completedTT,
-        unsentTT: unsentTT,
-        isTotalDay: isTotalDay,
-      ));
+    final answer = await repo.forceUploadAllSessions();
+    final unsentSessions = repo.getAllUnsentSessions();
+    final routersRepo = Get.find<RoutersRepository>();
+    final progress = routersRepo.getDayProgress();
+    final totalTT = routersRepo.todayRouters.length;
+    final completedTT = repo.lastDay.listSessions.length;
+    var unsentTT = 0;
+    for (final session in repo.lastDay.listSessions) {
+      if (session.state == StateSession.close &&
+          !session.isUploaded &&
+          session.hasScannedCodes) {
+        unsentTT++;
+      }
     }
+    final hasUnsent = unsentSessions['hasUnsent'] as bool;
+
+    emit(state.copyWith(
+      isLoading: false,
+      dayHystorySession: repo.lastDay,
+      curSession: repo.lastDay.listSessions.isNotEmpty
+          ? repo.lastDay.listSessions.last
+          : SessionScan.init(),
+      unsentSessions:
+          unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+      hasUnsentSessions: hasUnsent,
+      dayProgress: progress,
+      totalTT: totalTT,
+      completedTT: completedTT,
+      unsentTT: unsentTT,
+      isTotalDay: completedTT >= totalTT && totalTT > 0,
+      error: answer.isEmpty
+          ? (hasUnsent ? '' : 'Выгрузка на сервер выполнена')
+          : answer,
+    ));
+    await Future.delayed(const Duration(seconds: 5));
+    emit(state.copyWith(error: ''));
   }
 
   /// загрузка неотправленных сессий
