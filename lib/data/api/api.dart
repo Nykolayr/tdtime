@@ -98,11 +98,7 @@ class Api {
         }
 
         ftpConnect.supportIPV6 = true;
-        final cwdOk =
-            await ftpConnect.changeDirectory('user_app').timeout(_ftpTimeout);
-        if (!cwdOk) {
-          return 'Ошибка: не удалось перейти в каталог user_app';
-        }
+        await _enterLiveUploadDir(ftpConnect);
 
         final verifyErr = await _uploadAndVerify(
           ftpConnect,
@@ -141,6 +137,31 @@ class Api {
     } catch (e) {
       logger.Logger.w('Не удалось удалить remote $fileName: $e');
     }
+  }
+
+  /// Боевой каталог для 1С. Логин `User_app` часто уже в нужном home —
+  /// повторный `CWD user_app` тогда даёт false, хотя заливка в текущий
+  /// каталог корректна (так работало до жёсткой проверки CWD).
+  Future<void> _enterLiveUploadDir(FTPConnect ftp) async {
+    try {
+      if (await ftp.changeDirectory('user_app').timeout(_ftpTimeout)) {
+        logger.Logger.i('FTP cwd: user_app');
+        return;
+      }
+    } catch (e) {
+      logger.Logger.w('FTP cwd user_app: $e');
+    }
+    try {
+      if (await ftp.changeDirectory('/user_app').timeout(_ftpTimeout)) {
+        logger.Logger.i('FTP cwd: /user_app');
+        return;
+      }
+    } catch (e) {
+      logger.Logger.w('FTP cwd /user_app: $e');
+    }
+    logger.Logger.w(
+      'FTP: CWD user_app не удался — грузим в текущий каталог (home логина)',
+    );
   }
 
   /// Боевая загрузка в user_app (для 1С). Копия в archive/ — отдельно, best-effort.
@@ -190,11 +211,7 @@ class Api {
           return 'Отказ: локальный temp-файл пустой (0 байт)';
         }
 
-        final cwdUser =
-            await ftpConnect.changeDirectory('user_app').timeout(_ftpTimeout);
-        if (!cwdUser) {
-          return 'Ошибка: не удалось перейти в user_app';
-        }
+        await _enterLiveUploadDir(ftpConnect);
 
         final liveOk = await _uploadAndVerify(
           ftpConnect,
@@ -261,7 +278,7 @@ class Api {
       final connected = await ftp.connect().timeout(_ftpTimeout);
       if (connected != true) return;
       ftp.supportIPV6 = true;
-      if (!await ftp.changeDirectory('user_app').timeout(_ftpTimeout)) return;
+      await _enterLiveUploadDir(ftp);
 
       final archErr = await _ensureArchivePath(
         ftp,
@@ -397,7 +414,7 @@ class Api {
         if (connected != true) return;
         ftpConnect.supportIPV6 = true;
 
-        if (!await ftpConnect.changeDirectory('user_app')) return;
+        await _enterLiveUploadDir(ftpConnect);
         if (!await ftpConnect.changeDirectory('archive')) return;
         final safeUser = userId.trim().replaceAll(RegExp(r'[^\w\-.]'), '_');
         if (!await ftpConnect.changeDirectory(safeUser)) return;
@@ -500,10 +517,7 @@ class Api {
         }
 
         ftpConnect.supportIPV6 = true;
-        final cwdUser = await ftpConnect.changeDirectory('user_app');
-        if (!cwdUser) {
-          throw StateError('Не удалось перейти в user_app');
-        }
+        await _enterLiveUploadDir(ftpConnect);
 
         try {
           await ftpConnect.makeDirectory('routes');
@@ -567,7 +581,7 @@ class Api {
       return await () async {
         await ftpConnect.connect();
         ftpConnect.supportIPV6 = true;
-        await ftpConnect.changeDirectory('user_app');
+        await _enterLiveUploadDir(ftpConnect);
         await ftpConnect.changeDirectory('routes');
         final directory = await getTemporaryDirectory();
         final tempFile = File('${directory.path}/$fileName');
