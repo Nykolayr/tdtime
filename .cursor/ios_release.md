@@ -74,4 +74,4 @@ git push origin dev
 
 ## Текущая версия
 
-`pubspec.yaml`: **1.0.34+34**
+`pubspec.yaml`: **1.0.41+41**
