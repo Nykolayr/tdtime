@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_easylogger/flutter_logger.dart';
+import 'package:flutter_svg/svg.dart';
 import 'package:gap/gap.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
@@ -15,9 +16,11 @@ import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 import 'package:tdtime/presentation/screens/main/widget.dart';
 import 'package:tdtime/presentation/screens/scan/qr_code_scan.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
+import 'package:tdtime/presentation/widgets/alerts.dart';
 import 'package:tdtime/presentation/widgets/app_bar.dart';
 import 'package:tdtime/presentation/widgets/buttons.dart';
 import 'package:tdtime/presentation/widgets/port_matrix_device_sheet.dart';
+import 'package:tdtime/presentation/widgets/text_field2.dart';
 
 class DataMatrixScanPage extends StatefulWidget {
   const DataMatrixScanPage({super.key});
@@ -306,6 +309,46 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
     }
   }
 
+  Future<void> _editScannedCode(BuildContext context, String code) async {
+    final controller = TextEditingController(text: code);
+    await showModalContent(
+      context,
+      'Редактирование кода',
+      BestFormField(
+        iconPath: 'assets/svg/reader.svg',
+        hint: 'Код DataMatrix / PDF417',
+        controller: controller,
+        keyboardType: TextInputType.text,
+        isCapitalization: false,
+        validator: (v) =>
+            (v == null || v.trim().isEmpty) ? 'Укажите код' : null,
+      ),
+      () => Navigator.pop(context),
+      () {
+        final next = controller.text.trim();
+        if (next.isEmpty || next == code) {
+          Navigator.pop(context);
+          return;
+        }
+        bloc.add(UpdateMatrixCodeEvent(oldCode: code, newCode: next));
+        Navigator.pop(context);
+      },
+      butText: 'Сохранить',
+    );
+  }
+
+  Future<void> _deleteScannedCode(BuildContext context, String code) async {
+    final ok = await showAppConfirmAlert(
+      context,
+      title: 'Удалить код?',
+      message: 'Удалить отсканированный код из списка ТТ?',
+      confirmText: 'Удалить',
+    );
+    if (ok) {
+      bloc.add(DeleteMatrixCodeEvent(code: code));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -346,8 +389,11 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
                     child: (state.dayHystorySession.listSessions.isEmpty)
                         ? const EmptySession()
                         : _ScannedPositionsList(
-                            dataMatrix:
-                                state.dayHystorySession.listSessions.last.dataMatrix,
+                            dataMatrix: state.dayHystorySession.listSessions
+                                .last.dataMatrix,
+                            onEditCode: (code) => _editScannedCode(context, code),
+                            onDeleteCode: (code) =>
+                                _deleteScannedCode(context, code),
                           ),
                   ),
                   Positioned(
@@ -441,8 +487,14 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
 /// Список отсканированных позиций товара в ТТ — без построения сотен виджетов сразу.
 class _ScannedPositionsList extends StatelessWidget {
   final List<String> dataMatrix;
+  final ValueChanged<String> onEditCode;
+  final ValueChanged<String> onDeleteCode;
 
-  const _ScannedPositionsList({required this.dataMatrix});
+  const _ScannedPositionsList({
+    required this.dataMatrix,
+    required this.onEditCode,
+    required this.onDeleteCode,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -450,15 +502,36 @@ class _ScannedPositionsList extends StatelessWidget {
     return CustomScrollView(
       slivers: [
         const SliverToBoxAdapter(child: Gap(70)),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColor.blueFon2,
+                borderRadius: AppDif.borderRadius10,
+                border:
+                    Border.all(color: AppColor.white.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                'Кодов сохранено: $count',
+                style: AppText.text12.copyWith(color: AppColor.white),
+              ),
+            ),
+          ),
+        ),
         SliverPadding(
           padding: const EdgeInsets.only(bottom: 320),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final code = dataMatrix[count - 1 - index];
-                return ItemSession(
-                  key: ValueKey(code),
-                  title: code,
+                return _ScannedCodeTile(
+                  key: ValueKey('$index-$code'),
+                  code: code,
+                  onEdit: () => onEditCode(code),
+                  onDelete: () => onDeleteCode(code),
                 );
               },
               childCount: count,
@@ -466,6 +539,84 @@ class _ScannedPositionsList extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ScannedCodeTile extends StatelessWidget {
+  final String code;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _ScannedCodeTile({
+    super.key,
+    required this.code,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  /// Показываем хвост кода — ТА видит последние символы.
+  static String _displayCode(String raw) {
+    final t = raw.trim();
+    const keep = 28;
+    if (t.length <= keep) return t;
+    return '…${t.substring(t.length - keep)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: MediaQuery.of(context).size.width - 50,
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColor.blueFon2,
+        borderRadius: AppDif.borderRadius10,
+      ),
+      child: Row(
+        children: [
+          SvgPicture.asset('assets/svg/reader.svg', width: 16),
+          const Gap(8),
+          Expanded(
+            child: Text(
+              _displayCode(code),
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              textAlign: TextAlign.left,
+              style: AppText.text12.copyWith(color: AppColor.white),
+            ),
+          ),
+          const Gap(6),
+          _IconAction(icon: Icons.edit, onTap: onEdit),
+          const Gap(6),
+          _IconAction(icon: Icons.delete_outline, onTap: onDelete),
+        ],
+      ),
+    );
+  }
+}
+
+class _IconAction extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _IconAction({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: const BoxDecoration(
+          color: AppColor.white,
+          borderRadius: BorderRadius.all(Radius.circular(8)),
+        ),
+        child: Center(
+          child: Icon(icon, size: 18, color: Colors.black),
+        ),
+      ),
     );
   }
 }

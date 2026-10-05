@@ -509,13 +509,17 @@ class MainScanPageState extends State<MainScanPage> {
     if (mounted) setState(() {});
 
     if (!openedOk) {
+      final blocError = bloc.state.error.trim();
       Logger.e(
-          'startSession: после Begin ожидалась $requestedTtId, в state $openedId');
+          'startSession: после Begin ожидалась $requestedTtId, в state $openedId'
+          '${blocError.isNotEmpty ? ", error=$blocError" : ""}');
       if (mounted) {
         await showErrorAlert(
           context,
-          'Не удалось открыть ТТ $requestedTtId.\n'
-          'Сейчас в приложении: ${openedId.isEmpty ? "—" : openedId}',
+          blocError.isNotEmpty
+              ? blocError
+              : 'Не удалось открыть ТТ $requestedTtId.\n'
+                  'Сейчас в приложении: ${openedId.isEmpty ? "—" : openedId}',
         );
       }
       return;

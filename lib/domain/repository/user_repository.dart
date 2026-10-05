@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tdtime/common/export_archive_store.dart';
+import 'package:tdtime/common/tt_id_parser.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/data/drift/app_database.dart';
 import 'package:tdtime/data/drift/history_drift_repository.dart';
@@ -655,12 +656,17 @@ class UserRepository {
     required String sessionId,
     required Position position,
   }) async {
-    final result =
-        lastDay.listSessions.firstWhereOrNull((e) => e.id == sessionId);
+    // Блокируем только незакрытую сессию с тем же ID.
+    // Закрытую ТТ можно открыть снова (повторный визит в тот же день).
+    final openSame = lastDay.listSessions.firstWhereOrNull(
+      (e) =>
+          e.state != StateSession.close &&
+          (e.id == sessionId || TtIdParser.idsMatch(e.id, sessionId)),
+    );
     Logger.i(
         'addHystorySessions ${lastDay.listSessions.length} sessionId=$sessionId, ttId=$id, position=$position');
-    if (result != null) {
-      return 'Эту сессию вы уже сканировали!';
+    if (openSame != null) {
+      return 'Эта ТТ уже открыта. Сначала закончите текущее сканирование.';
     } else {
       SessionScan tempSession = SessionScan.init();
       tempSession.id = sessionId; // Используем уникальный ID сессии
@@ -705,6 +711,60 @@ class UserRepository {
       );
     } else {
       Logger.e('addMatrix: нет drift id у дня или сессии');
+    }
+    return '';
+  }
+
+  /// Замена кода DataMatrix в текущей (последней) сессии.
+  Future<String> updateMatrixCode({
+    required String oldCode,
+    required String newCode,
+  }) async {
+    final day = hystorySessions.last;
+    if (day.listSessions.isEmpty) return 'Нет открытой сессии';
+    final session = day.listSessions.last;
+    if (session.state == StateSession.close) {
+      return 'Сессия уже закрыта';
+    }
+    final from = oldCode.trim();
+    final to = newCode.trim();
+    if (from.isEmpty || to.isEmpty) return 'Пустой код';
+    if (from == to) return '';
+    final idx = session.dataMatrix.indexOf(from);
+    if (idx < 0) return 'Код не найден';
+    if (session.dataMatrix.contains(to)) {
+      return 'Такой код уже есть в списке';
+    }
+    session.dataMatrix[idx] = to;
+    final sid = session.driftRowId;
+    if (sid != null) {
+      await _historyStore.updateScanLineCode(
+        sessionDriftId: sid,
+        oldCode: from,
+        newCode: to,
+      );
+    }
+    return '';
+  }
+
+  /// Удаление кода DataMatrix из текущей (последней) сессии.
+  Future<String> deleteMatrixCode({required String code}) async {
+    final day = hystorySessions.last;
+    if (day.listSessions.isEmpty) return 'Нет открытой сессии';
+    final session = day.listSessions.last;
+    if (session.state == StateSession.close) {
+      return 'Сессия уже закрыта';
+    }
+    final target = code.trim();
+    if (target.isEmpty) return 'Пустой код';
+    final removed = session.dataMatrix.remove(target);
+    if (!removed) return 'Код не найден';
+    final sid = session.driftRowId;
+    if (sid != null) {
+      await _historyStore.deleteScanLineCode(
+        sessionDriftId: sid,
+        code: target,
+      );
     }
     return '';
   }

@@ -200,6 +200,30 @@ class HistoryDriftRepository {
         );
   }
 
+  Future<void> updateScanLineCode({
+    required int sessionDriftId,
+    required String oldCode,
+    required String newCode,
+  }) async {
+    await (_db.update(_db.matrixScanLines)
+          ..where(
+            (t) =>
+                t.sessionId.equals(sessionDriftId) & t.code.equals(oldCode),
+          ))
+        .write(MatrixScanLinesCompanion(code: Value(newCode)));
+  }
+
+  Future<void> deleteScanLineCode({
+    required int sessionDriftId,
+    required String code,
+  }) async {
+    await (_db.delete(_db.matrixScanLines)
+          ..where(
+            (t) => t.sessionId.equals(sessionDriftId) & t.code.equals(code),
+          ))
+        .go();
+  }
+
   Future<void> deleteSessionByTtIdOnDay(int dayId, String ttId) async {
     final row = await (_db.select(_db.routeSessionRows)
           ..where((t) => t.dayId.equals(dayId) & t.ttId.equals(ttId)))

@@ -41,6 +41,12 @@ $build = 31
 # (pubspec: hooks.user_defines.sqlite3.source = test-sqlite3, directory = tool/ — слэш обязателен)
 powershell -ExecutionPolicy Bypass -File tool\prefetch_sqlite_android.ps1
 
+# Канон D:\Projects\_my_template\digitalsquare (+ webview_shell):
+# - Gradle wrapper 8.14
+# - AGP 8.11.1 + Kotlin 2.2.20
+# - зеркала Aliyun перед google()/mavenCentral() + retries в gradle.properties
+#   (иначе зависание / SSL на dl.google.com — см. android_release.md шаблона)
+
 flutter pub get
 flutter build apk --release --target-platform android-arm,android-arm64,android-x64
 New-Item -ItemType Directory -Force -Path "D:\Temp" | Out-Null
@@ -55,6 +61,17 @@ flutter build appbundle --release
 Copy-Item -Force "build\app\outputs\bundle\release\app-release.aab" "D:\Temp\${slug}_1_${build}.aab"
 Get-Item "D:\Temp\${slug}_1_${build}.aab"
 ```
+
+## Anti-loop (агент / сборка APK·AAB)
+
+Канон также в `D:\Projects\_my_template\digitalsquare\.cursor\android_release.md`.
+
+1. **Один билд.** Пока нет `Built` / `BUILD FAILED` — второй `flutter build` не запускать.
+2. **Сначала причина.** Ошибка → лог → одна фраза → один фикс → «ок». Не крутить Gradle/AGP пачкой.
+3. **Шаблон раньше догадок.** `D:\Projects\_my_template\digitalsquare` (+ этот файл), потом правки.
+4. **Тишина ≠ зависание.** `Running Gradle task…` 5–15 мин без строк — ждать, не убивать процесс.
+5. **Lock.** `Timeout waiting to lock` → один `gradlew --stop` с `%USERPROFILE%\.gradle` → снова один билд.
+6. **Кэш:** `$env:GRADLE_USER_HOME = "$env:USERPROFILE\.gradle"`.
 
 ## Перед загрузкой в стор
 

@@ -73,6 +73,22 @@ class AddMatrixEvent extends MainEvent {
   const AddMatrixEvent({required this.id});
 }
 
+/// замена кода DataMatrix в текущей ТТ
+class UpdateMatrixCodeEvent extends MainEvent {
+  final String oldCode;
+  final String newCode;
+  const UpdateMatrixCodeEvent({
+    required this.oldCode,
+    required this.newCode,
+  });
+}
+
+/// удаление кода DataMatrix из текущей ТТ
+class DeleteMatrixCodeEvent extends MainEvent {
+  final String code;
+  const DeleteMatrixCodeEvent({required this.code});
+}
+
 /// закрытие дня
 class ClosedayEvent extends MainEvent {}
 

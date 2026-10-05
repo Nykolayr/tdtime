@@ -1,10 +1,13 @@
 allprojects {
     repositories {
+        // Зеркала как в шаблоне digitalsquare (.cursor/android_release.md)
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
         google()
         mavenCentral()
     }
     // Для Flutter DependencyVersionChecker и плагинов с ext.kotlin_version
-    ext.kotlin_version = "2.1.10"
+    ext.kotlin_version = "2.2.20"
 }
 
 rootProject.buildDir = "../build"
@@ -12,7 +15,7 @@ subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
 
-// Подтянуть старые pub-плагины (например kotlin 1.7 в buildscript) к одному KGP.
+// Подтянуть старые pub-плагины к одному KGP.
 subprojects { subproject ->
     subproject.buildscript {
         def classpathCfg = configurations.findByName("classpath")
@@ -36,13 +39,16 @@ tasks.register("clean", Delete) {
 }
 
 buildscript {
-    ext.kotlin_version = "2.1.10"
+    ext.kotlin_version = "2.2.20"
     repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
         google()
         mavenCentral()
     }
     dependencies {
-        classpath "com.android.tools.build:gradle:8.7.2"
+        classpath "com.android.tools.build:gradle:8.11.1"
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }

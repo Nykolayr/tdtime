@@ -234,78 +234,80 @@ class ItemSession extends StatelessWidget {
               ),
             ),
           ],
-          GestureDetector(
-            onTap: () {
-              final controller = TextEditingController(text: item?.id ?? '');
-              showModalContent(
-                context,
-                'Редактирование ID торговой точки',
-                EditIdModal(
-                  currentId: item!.id,
-                  controller: controller,
-                ),
-                () => Navigator.pop(context),
-                () async {
-                  final newIdRaw = controller.text.trim();
-                  if (newIdRaw.isEmpty || newIdRaw == item?.id) {
-                    Navigator.pop(context);
-                    return;
-                  }
+          if (item != null)
+            GestureDetector(
+              onTap: () {
+                final controller = TextEditingController(text: item!.id);
+                showModalContent(
+                  context,
+                  'Редактирование ID торговой точки',
+                  EditIdModal(
+                    currentId: item!.id,
+                    controller: controller,
+                  ),
+                  () => Navigator.pop(context),
+                  () async {
+                    final newIdRaw = controller.text.trim();
+                    if (newIdRaw.isEmpty || newIdRaw == item?.id) {
+                      Navigator.pop(context);
+                      return;
+                    }
 
-                  final parsed = TtIdParser.parse(newIdRaw);
-                  if (parsed == null) {
-                    await showErrorAlert(
-                      context,
-                      'Укажите код в формате УТ-…',
-                    );
-                    return;
-                  }
-
-                  final bloc = Get.find<MainBloc>();
-                  if (!bloc.state.isFree) {
-                    final catalog = Get.find<RoutersRepository>();
-                    if (TtIdParser.findInList(catalog.marketCenters, parsed) ==
-                        null) {
+                    final parsed = TtIdParser.parse(newIdRaw);
+                    if (parsed == null) {
                       await showErrorAlert(
                         context,
-                        'ТТ $parsed не найдена в справочнике.',
+                        'Укажите код в формате УТ-…',
                       );
                       return;
                     }
-                  }
 
-                  final confirmed = await showTtStartConfirmation(
-                    context,
-                    ttId: parsed,
-                  );
-                  if (!confirmed) return;
+                    final bloc = Get.find<MainBloc>();
+                    if (!bloc.state.isFree) {
+                      final catalog = Get.find<RoutersRepository>();
+                      if (TtIdParser.findInList(
+                              catalog.marketCenters, parsed) ==
+                          null) {
+                        await showErrorAlert(
+                          context,
+                          'ТТ $parsed не найдена в справочнике.',
+                        );
+                        return;
+                      }
+                    }
 
-                  Get.find<MainBloc>().add(UpdateSessionIdEvent(
-                    oldId: item!.id,
-                    newId: parsed,
-                  ));
-                  if (context.mounted) {
-                    Navigator.pop(context);
-                  }
-                },
-              );
-            },
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: const BoxDecoration(
-                color: AppColor.white,
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.edit,
-                  size: 18,
-                  color: Colors.black,
+                    final confirmed = await showTtStartConfirmation(
+                      context,
+                      ttId: parsed,
+                    );
+                    if (!confirmed) return;
+
+                    Get.find<MainBloc>().add(UpdateSessionIdEvent(
+                      oldId: item!.id,
+                      newId: parsed,
+                    ));
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                    }
+                  },
+                );
+              },
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: AppColor.white,
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.edit,
+                    size: 18,
+                    color: Colors.black,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

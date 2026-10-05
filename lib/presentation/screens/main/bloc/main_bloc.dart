@@ -17,6 +17,8 @@ class MainBloc extends Bloc<MainEvent, MainState> {
   MainBloc() : super(MainState.initial()) {
     on<BeginSessinonEvent>(_onBeginSessinonEvent);
     on<AddMatrixEvent>(_onAddMatrixEvent);
+    on<UpdateMatrixCodeEvent>(_onUpdateMatrixCodeEvent);
+    on<DeleteMatrixCodeEvent>(_onDeleteMatrixCodeEvent);
     on<ClosedayEvent>(_onClosedayEvent);
     on<CloseSessionEvent>(_onCloseSessionEvent);
     on<ExitUserEvent>(_onExitUserEvent);
@@ -324,6 +326,39 @@ class MainBloc extends Bloc<MainEvent, MainState> {
           dayHystorySession: repo.lastDay,
           curSession: repo.lastDay.listSessions.last));
     }
+  }
+
+  Future<void> _onUpdateMatrixCodeEvent(
+      UpdateMatrixCodeEvent event, Emitter<MainState> emit) async {
+    final repo = Get.find<UserRepository>();
+    final answer = await repo.updateMatrixCode(
+      oldCode: event.oldCode,
+      newCode: event.newCode,
+    );
+    if (answer.isNotEmpty) {
+      emit(state.copyWith(error: answer));
+      return;
+    }
+    emit(state.copyWith(
+      dayHystorySession: repo.lastDay,
+      curSession: repo.lastDay.listSessions.last,
+      error: '',
+    ));
+  }
+
+  Future<void> _onDeleteMatrixCodeEvent(
+      DeleteMatrixCodeEvent event, Emitter<MainState> emit) async {
+    final repo = Get.find<UserRepository>();
+    final answer = await repo.deleteMatrixCode(code: event.code);
+    if (answer.isNotEmpty) {
+      emit(state.copyWith(error: answer));
+      return;
+    }
+    emit(state.copyWith(
+      dayHystorySession: repo.lastDay,
+      curSession: repo.lastDay.listSessions.last,
+      error: '',
+    ));
   }
 
   /// закрытие дня
