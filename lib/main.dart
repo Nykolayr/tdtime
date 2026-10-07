@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:tdtime/domain/injects.dart';
 import 'package:tdtime/domain/routers/routers.dart';
 
-bool isMock = true;
+/// Устарело. Тестовая сборка — `isTest` в `lib/common/constants.dart`.
+bool isMock = false;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

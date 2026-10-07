@@ -1,6 +1,7 @@
 import 'package:gap/gap.dart';
 import 'package:get/get.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:tdtime/common/constants.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
 import 'package:tdtime/presentation/screens/main/main_scan_page.dart';
@@ -118,15 +119,42 @@ class MainPageState extends State<MainPage> {
           ),
         ),
         resizeToAvoidBottomInset: false,
-        body: PageView(
-          physics: const NeverScrollableScrollPhysics(),
-          controller: pageController,
-          onPageChanged: (index) {
-            setState(() {
-              selectedIndex = index;
-            });
-          },
-          children: pages,
+        body: Column(
+          children: [
+            if (isTest)
+              Material(
+                color: const Color(0xFFFFD54F),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      'TEST: тестовая сборка (isTest=true в коде)',
+                      textAlign: TextAlign.center,
+                      style: AppText.text12.copyWith(
+                        color: AppColor.blackText,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: PageView(
+                physics: const NeverScrollableScrollPhysics(),
+                controller: pageController,
+                onPageChanged: (index) {
+                  setState(() {
+                    selectedIndex = index;
+                  });
+                },
+                children: pages,
+              ),
+            ),
+          ],
         ),
       ),
     );

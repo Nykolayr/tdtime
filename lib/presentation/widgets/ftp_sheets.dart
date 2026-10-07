@@ -246,7 +246,7 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
-        if (trailing != null) trailing,
+        ?trailing,
       ],
     );
   }

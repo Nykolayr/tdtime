@@ -47,12 +47,12 @@
    - `isUploaded=true` только если боевой upload ок
 5. Закрытие дня / «Отправить все» / resend — повтор боевой выгрузки
 
-## FTP (критично, текущее состояние до фикса)
+## FTP
 Цепочка: `closeSession` → `_uploadSessionToFtp` → `Api.uploadSessionExport`
-1. STOR в `user_app`
-2. `_uploadAndVerify`: SIZE; при fail → **delete remote** (опасность)
-3. на том же коннекте — копия в `archive/` (не для заказчика)
-4. таймауты узкие (12с ops / 25с closeSession); archive удлиняет сессию
+1. После connect: `TYPE I` / `TransferType.binary`.
+2. STOR во временное `{name}.uploading` → SIZE > 0 и SIZE == local → rename в `{name}`; иначе DELE + retry (до 2). Финальный json для 1С только после проверки.
+3. Боевой каталог: `user_app`; `archive/` — best effort.
+4. `const isTest` в `constants.dart` (default false) — только баннер на главной; включать вручную для тестовых сборок.
 
 Проверка «связь есть» = только connect, не STOR.
 
