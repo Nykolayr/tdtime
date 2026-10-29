@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:tdtime/common/app_share.dart';
 import 'package:tdtime/common/export_archive_store.dart';
 import 'package:tdtime/domain/repository/user_repository.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
@@ -73,8 +74,9 @@ class _FtpUploadHistoryPageState extends State<FtpUploadHistoryPage> {
         );
         return;
       }
-      await Share.shareXFiles(
-        [
+      await shareXFilesFromContext(
+        context,
+        files: [
           XFile(
             zip.path,
             mimeType: 'application/zip',

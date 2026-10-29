@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:tdtime/common/app_share.dart';
 import 'package:tdtime/common/export_archive_store.dart';
 import 'package:tdtime/domain/repository/user_repository.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
@@ -112,8 +113,9 @@ class _ExportArchivePageState extends State<ExportArchivePage> {
         );
         return;
       }
-      await Share.shareXFiles(
-        [
+      await shareXFilesFromContext(
+        context,
+        files: [
           XFile(
             zip.path,
             mimeType: 'application/zip',
@@ -357,9 +359,10 @@ class _ExportFileDetailPage extends StatelessWidget {
     );
   }
 
-  Future<void> _share() async {
-    await Share.shareXFiles(
-      [XFile(path, mimeType: 'application/json', name: title)],
+  Future<void> _share(BuildContext context) async {
+    await shareXFilesFromContext(
+      context,
+      files: [XFile(path, mimeType: 'application/json', name: title)],
       subject: 'ТД Время — $title',
       text: 'Выгрузка ТД Время ($subtitle)',
     );
@@ -429,7 +432,7 @@ class _ExportFileDetailPage extends StatelessWidget {
                   text: 'Поделиться файлом',
                   iconPath: '',
                   opaqueBackground: true,
-                  onPressed: _share,
+                  onPressed: () => _share(context),
                 ),
               ],
             ),

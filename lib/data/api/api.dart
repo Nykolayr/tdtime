@@ -6,6 +6,7 @@ import 'package:ftpconnect/ftpconnect.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
+import 'package:tdtime/common/ftp_diagnostics_reporter.dart';
 
 import 'package:flutter_easylogger/flutter_logger.dart' as logger;
 
@@ -39,7 +40,8 @@ class Api {
       logger.Logger.e('FTP connect вернул $connected');
       return false;
     }
-    ftp.supportIPV6 = true;
+    // Боевой FTP — IPv4/PASV; EPSV (supportIPV6) ломает ftpconnect на части iOS/серверов.
+    ftp.supportIPV6 = false;
     try {
       await ftp.setTransferType(TransferType.binary);
       logger.Logger.i('FTP setTransferType=binary');
@@ -60,6 +62,41 @@ class Api {
       logger.Logger.w('FTP currentDirectory: $e');
     }
     return true;
+  }
+
+  void _reportFtpFailure({
+    required String stage,
+    required String host,
+    required String login,
+    String operation = 'ftp',
+    String? fileName,
+    String? message,
+  }) {
+    FtpDiagnosticsReporter.report(
+      stage: stage,
+      host: host,
+      login: login,
+      operation: operation,
+      fileName: fileName,
+      message: message,
+      ok: false,
+    );
+  }
+
+  void _reportFtpSuccessOnce({
+    required String stage,
+    required String host,
+    required String login,
+    String operation = 'ftp',
+    String? fileName,
+  }) {
+    FtpDiagnosticsReporter.reportSuccessOnce(
+      stage: stage,
+      host: host,
+      login: login,
+      operation: operation,
+      fileName: fileName,
+    );
   }
 
   /// Проверка подключения к FTP (порт 21, без шифрования), без смены каталога.
@@ -85,9 +122,22 @@ class Api {
         },
       );
       await ftpConnect.disconnect();
+      _reportFtpSuccessOnce(
+        stage: 'connect',
+        host: host,
+        login: login,
+        operation: 'test_connect',
+      );
       return true;
     } catch (e) {
       logger.Logger.e('testFtpConnection: $e');
+      _reportFtpFailure(
+        stage: 'connect',
+        host: host,
+        login: login,
+        operation: 'test_connect',
+        message: e.toString(),
+      );
       try {
         await ftpConnect.disconnect();
       } catch (_) {}
@@ -237,7 +287,16 @@ class Api {
     try {
       final liveResult = await () async {
         if (!await _connectReady(ftpConnect)) {
-          return 'Ошибка: FTP connect вернул false';
+          const msg = 'Ошибка: FTP connect вернул false';
+          _reportFtpFailure(
+            stage: 'connect',
+            host: c.host,
+            login: c.login,
+            operation: 'upload_session_export',
+            fileName: fileName,
+            message: msg,
+          );
+          return msg;
         }
 
         final directory = await getTemporaryDirectory();
@@ -262,6 +321,14 @@ class Api {
           .timeout(Duration(seconds: _ftpTimeout.inSeconds + 20));
 
       if (liveResult.isNotEmpty) {
+        _reportFtpFailure(
+          stage: 'upload',
+          host: c.host,
+          login: c.login,
+          operation: 'upload_session_export',
+          fileName: fileName,
+          message: liveResult,
+        );
         return liveResult;
       }
 
@@ -278,9 +345,24 @@ class Api {
         logger.Logger.w('Архив FTP (не критично): $e');
       }
 
+      _reportFtpSuccessOnce(
+        stage: 'upload',
+        host: c.host,
+        login: c.login,
+        operation: 'upload_session_export',
+        fileName: fileName,
+      );
       return '';
     } catch (e) {
       logger.Logger.e('uploadSessionExport: $e');
+      _reportFtpFailure(
+        stage: 'upload',
+        host: c.host,
+        login: c.login,
+        operation: 'upload_session_export',
+        fileName: fileName,
+        message: e.toString(),
+      );
       try {
         await ftpConnect.disconnect();
       } catch (_) {}

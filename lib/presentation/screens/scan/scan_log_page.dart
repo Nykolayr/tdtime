@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:tdtime/common/app_share.dart';
 import 'package:tdtime/common/last_scan_log.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
 import 'package:tdtime/presentation/widgets/app_bar.dart';
@@ -49,7 +49,11 @@ class _ScanLogPageState extends State<ScanLogPage> {
 
   Future<void> _share() async {
     if (_text.isEmpty) return;
-    await Share.share(_text, subject: 'ТД Время — лог сканирования');
+    await shareTextFromContext(
+      context,
+      text: _text,
+      subject: 'ТД Время — лог сканирования',
+    );
   }
 
   @override

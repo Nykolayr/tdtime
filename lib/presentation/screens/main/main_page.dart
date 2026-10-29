@@ -2,6 +2,7 @@ import 'package:gap/gap.dart';
 import 'package:get/get.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tdtime/common/constants.dart';
+import 'package:tdtime/common/ftp_diagnostics_reporter.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
 import 'package:tdtime/presentation/screens/main/main_scan_page.dart';
@@ -50,10 +51,19 @@ class MainPageState extends State<MainPage> {
       final c = await repo.getCredentials();
       final ok = await api
           .testFtpConnection(c.host, c.login, c.password)
-          .timeout(const Duration(seconds: 12), onTimeout: () => false);
+          .timeout(const Duration(seconds: 32), onTimeout: () => false);
       if (!mounted || ok) {
         return;
       }
+      FtpDiagnosticsReporter.report(
+        stage: 'gate',
+        host: c.host,
+        login: c.login,
+        operation: 'main_ftp_gate',
+        message:
+            'Проверка FTP при старте не прошла (таймаут 32 с или отказ сервера)',
+        ok: false,
+      );
       await showFtpUnavailableSheet(
         context: context,
         onGoToSettings: () {
