@@ -6,6 +6,7 @@ import 'package:tdtime/common/ftp_host_validator.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
+import 'package:tdtime/presentation/widgets/alerts.dart';
 import 'package:tdtime/presentation/widgets/buttons.dart';
 import 'package:restart_app/restart_app.dart';
 
@@ -85,9 +86,7 @@ Future<void> showFtpSettingsSheet(BuildContext context) {
     backgroundColor: Colors.transparent,
     builder: (ctx) {
       return Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: const _FtpSettingsSheetBody(),
       );
     },
@@ -111,6 +110,8 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   bool _verified = false;
   bool _obscurePassword = true;
   String? _hostError;
+  String? _loginError;
+  String? _passError;
   String? _statusText;
 
   FtpConfigRepository get _repo => Get.find<FtpConfigRepository>();
@@ -138,8 +139,10 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   }
 
   void _onFieldsChanged() {
-    if (_hostError != null) {
+    if (_hostError != null || _loginError != null || _passError != null) {
       _hostError = null;
+      _loginError = null;
+      _passError = null;
     }
     if (_verified) {
       _verified = false;
@@ -161,10 +164,22 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   }
 
   bool get _canCheck {
-    final hostOk = FtpHostValidator.isValid(_hostCtrl.text);
-    return hostOk &&
-        _loginCtrl.text.trim().isNotEmpty &&
-        _passCtrl.text.isNotEmpty;
+    return FtpHostValidator.isValid(_hostCtrl.text) &&
+        FtpHostValidator.loginErrorMessage(_loginCtrl.text) == null &&
+        FtpHostValidator.passwordErrorMessage(_passCtrl.text) == null;
+  }
+
+  /// Подсветить ошибки всех полей. true = всё валидно.
+  bool _validateFields() {
+    final hostErr = FtpHostValidator.errorMessage(_hostCtrl.text);
+    final loginErr = FtpHostValidator.loginErrorMessage(_loginCtrl.text);
+    final passErr = FtpHostValidator.passwordErrorMessage(_passCtrl.text);
+    setState(() {
+      _hostError = hostErr;
+      _loginError = loginErr;
+      _passError = passErr;
+    });
+    return hostErr == null && loginErr == null && passErr == null;
   }
 
   void _unfocusSheet() {
@@ -183,9 +198,7 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
 
   Future<void> _onCheck() async {
     _unfocusSheet();
-    final err = FtpHostValidator.errorMessage(_hostCtrl.text);
-    setState(() => _hostError = err);
-    if (err != null) {
+    if (!_validateFields()) {
       return;
     }
     setState(() {
@@ -203,15 +216,30 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
     setState(() {
       _loadingCheck = false;
       _verified = ok;
-      _statusText =
-          ok ? 'Соединение проверено' : 'Не удалось подключиться к FTP';
+      _statusText = ok
+          ? 'Соединение проверено'
+          : 'Не удалось подключиться к FTP';
     });
   }
 
   Future<void> _onBind() async {
     _unfocusSheet();
-    if (!_verified) {
+    if (!_validateFields()) {
       return;
+    }
+    if (!_verified) {
+      final ok = await showAppConfirmAlert(
+        context,
+        title: 'Сохранить без проверки?',
+        message:
+            'Соединение с сервером не проверено. '
+            'Сохранить настройки и перезапустить приложение?',
+        confirmText: 'Сохранить',
+        onDarkBackground: true,
+      );
+      if (!ok || !mounted) {
+        return;
+      }
     }
     await _repo.saveCredentials(
       host: _hostCtrl.text.trim(),
@@ -260,7 +288,10 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
     FocusNode? focusNode,
     Widget? suffixIcon,
   }) {
-    final suffix = _ftpFieldSuffix(controller: controller, trailing: suffixIcon);
+    final suffix = _ftpFieldSuffix(
+      controller: controller,
+      trailing: suffixIcon,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -274,7 +305,11 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
             ),
             IconButton(
               onPressed: onPaste,
-              icon: const Icon(Icons.content_paste, color: AppColor.white, size: 22),
+              icon: const Icon(
+                Icons.content_paste,
+                color: AppColor.white,
+                size: 22,
+              ),
               tooltip: 'Вставить из буфера',
             ),
           ],
@@ -356,6 +391,13 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
               obscure: false,
               onPaste: () => _pasteInto(_loginCtrl),
             ),
+            if (_loginError != null) ...[
+              const Gap(6),
+              Text(
+                _loginError!,
+                style: AppText.text12.copyWith(color: AppColor.redError),
+              ),
+            ],
             const Gap(14),
             _rowField(
               label: 'Пароль',
@@ -372,19 +414,27 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
                   color: AppColor.white,
                   size: 22,
                 ),
-                tooltip:
-                    _obscurePassword ? 'Показать пароль' : 'Скрыть пароль',
+                tooltip: _obscurePassword ? 'Показать пароль' : 'Скрыть пароль',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               ),
             ),
+            if (_passError != null) ...[
+              const Gap(6),
+              Text(
+                _passError!,
+                style: AppText.text12.copyWith(color: AppColor.redError),
+              ),
+            ],
             if (_statusText != null) ...[
               const Gap(16),
               Text(
                 _statusText!,
                 style: AppText.text14.copyWith(
-                  color: _verified ? Colors.lightGreenAccent : AppColor.redError,
+                  color: _verified
+                      ? Colors.lightGreenAccent
+                      : AppColor.redError,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -408,7 +458,7 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
               ButtonWide(
                 text: 'Привязать',
                 iconPath: 'assets/svg/account.svg',
-                isEnable: _verified,
+                isEnable: _canCheck,
                 onPressed: _onBind,
               ),
             ],

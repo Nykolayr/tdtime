@@ -13,6 +13,33 @@ abstract final class FtpHostValidator {
 
   static bool isValid(String input) => errorMessage(input) == null;
 
+  /// Логин FTP: непустой, только ASCII — защита от кириллической опечатки.
+  static String? loginErrorMessage(String input) {
+    final s = input.trim();
+    if (s.isEmpty) {
+      return 'Укажите логин';
+    }
+    if (!_isAsciiPrintable(s)) {
+      return 'Логин: только латиница (проверьте раскладку клавиатуры)';
+    }
+    return null;
+  }
+
+  /// Пароль FTP: непустой, без кириллицы (частая опечатка раскладки).
+  static String? passwordErrorMessage(String input) {
+    if (input.isEmpty) {
+      return 'Укажите пароль';
+    }
+    if (RegExp(r'[а-яА-ЯёЁ]').hasMatch(input)) {
+      return 'Пароль: кириллица недопустима (проверьте раскладку клавиатуры)';
+    }
+    return null;
+  }
+
+  static bool _isAsciiPrintable(String s) {
+    return s.codeUnits.every((c) => c >= 33 && c <= 126);
+  }
+
   static bool _isIpv4(String s) {
     final parts = s.split('.');
     if (parts.length != 4) {

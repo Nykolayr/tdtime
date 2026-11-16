@@ -555,14 +555,6 @@ class _ScannedCodeTile extends StatelessWidget {
     required this.onDelete,
   });
 
-  /// Показываем хвост кода — ТА видит последние символы.
-  static String _displayCode(String raw) {
-    final t = raw.trim();
-    const keep = 28;
-    if (t.length <= keep) return t;
-    return '…${t.substring(t.length - keep)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -579,9 +571,9 @@ class _ScannedCodeTile extends StatelessWidget {
           const Gap(8),
           Expanded(
             child: Text(
-              _displayCode(code),
+              code.trim(),
               maxLines: 1,
-              overflow: TextOverflow.clip,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.left,
               style: AppText.text12.copyWith(color: AppColor.white),
             ),

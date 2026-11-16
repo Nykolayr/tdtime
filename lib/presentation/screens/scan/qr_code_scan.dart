@@ -47,7 +47,11 @@ MobileScannerController createScanController({
     autoStart: !_isIos,
     formats: formats,
     facing: CameraFacing.back,
-    detectionSpeed: DetectionSpeed.normal,
+    // Разовый скан (DM/PDF417) — каждый кадр: на слабых камерах иначе
+    // часть кодов просто не доходит до детектора. QR ТТ — normal+stable.
+    detectionSpeed: requireStableRead
+        ? DetectionSpeed.normal
+        : DetectionSpeed.unrestricted,
     detectionTimeoutMs: requireStableRead ? 500 : 800,
   );
 }
@@ -76,8 +80,8 @@ class ScanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ScanCameraScreen(
       title: title ?? 'Сканирование кода',
-      formats: formats ??
-          const [BarcodeFormat.qrCode, BarcodeFormat.dataMatrix],
+      formats:
+          formats ?? const [BarcodeFormat.qrCode, BarcodeFormat.dataMatrix],
       requireStableRead: requireStableRead,
       stableReadCount: stableReadCount,
       hint: requireStableRead
@@ -161,13 +165,11 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
     _controller.addListener(_onCameraStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _cameraSnapshotOpen =
-          LastScanLog.snapshotCamera(_controller, 'открытие');
+      _cameraSnapshotOpen = LastScanLog.snapshotCamera(_controller, 'открытие');
     });
     _snapshotTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
-      _cameraSnapshot2s =
-          LastScanLog.snapshotCamera(_controller, '+2 сек');
+      _cameraSnapshot2s = LastScanLog.snapshotCamera(_controller, '+2 сек');
     });
     if (_isIos) {
       _scheduleIosCameraStart();
@@ -202,8 +204,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
       }
 
       final animation = ModalRoute.of(context)?.animation;
-      if (animation == null ||
-          animation.status == AnimationStatus.completed) {
+      if (animation == null || animation.status == AnimationStatus.completed) {
         unawaited(startDelayed());
         return;
       }
@@ -257,8 +258,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
       errorMessage: error?.errorDetails?.message ?? error?.errorCode.message,
       cameraSnapshotOpen: _cameraSnapshotOpen,
       cameraSnapshot2s: _cameraSnapshot2s,
-      cameraSnapshotClose:
-          LastScanLog.snapshotCamera(_controller, 'закрытие'),
+      cameraSnapshotClose: LastScanLog.snapshotCamera(_controller, 'закрытие'),
     );
   }
 
@@ -362,7 +362,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
             MobileScanner(
               controller: _controller,
               useAppLifecycleState: true,
-              tapToFocus: _isIos,
+              tapToFocus: true,
               errorBuilder: (context, error) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   unawaited(_showDiagnosticsOnError());
@@ -442,9 +442,7 @@ class QRScannerOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Positioned.fill(
-      child: CustomPaint(
-        painter: QRScannerOverlayPainter(),
-      ),
+      child: CustomPaint(painter: QRScannerOverlayPainter()),
     );
   }
 }
@@ -467,8 +465,9 @@ class QRScannerOverlayPainter extends CustomPainter {
 
     final Path overlay = Path()..addRect(Offset.zero & size);
     final Path hole = Path()
-      ..addRRect(RRect.fromRectAndRadius(
-          scanRect, const Radius.circular(cornerRadius)));
+      ..addRRect(
+        RRect.fromRectAndRadius(scanRect, const Radius.circular(cornerRadius)),
+      );
     final Path mask = Path.combine(PathOperation.difference, overlay, hole);
 
     final Paint dimPaint = Paint()
