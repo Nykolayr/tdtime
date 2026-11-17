@@ -139,10 +139,22 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   }
 
   void _onFieldsChanged() {
-    if (_hostError != null || _loginError != null || _passError != null) {
-      _hostError = null;
-      _loginError = null;
-      _passError = null;
+    // Живые ошибки — только «невидимая» кириллица/не-ASCII.
+    // Ошибки формата показываем по кнопке и держим, пока поле невалидно.
+    if (FtpHostValidator.hasNonAscii(_hostCtrl.text)) {
+      _hostError = 'Адрес сервера: только латиница и цифры';
+    } else if (_hostError != null) {
+      _hostError = FtpHostValidator.errorMessage(_hostCtrl.text);
+    }
+    if (FtpHostValidator.hasNonAscii(_loginCtrl.text)) {
+      _loginError = 'Логин: только латиница (проверьте раскладку клавиатуры)';
+    } else if (_loginError != null) {
+      _loginError = FtpHostValidator.loginErrorMessage(_loginCtrl.text);
+    }
+    if (RegExp(r'[а-яА-ЯёЁ]').hasMatch(_passCtrl.text)) {
+      _passError = 'Пароль: кириллица недопустима (проверьте раскладку)';
+    } else if (_passError != null) {
+      _passError = FtpHostValidator.passwordErrorMessage(_passCtrl.text);
     }
     if (_verified) {
       _verified = false;

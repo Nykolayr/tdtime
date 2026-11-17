@@ -13,6 +13,12 @@ abstract final class FtpHostValidator {
 
   static bool isValid(String input) => errorMessage(input) == null;
 
+  /// В строке есть символы вне печатного ASCII (кириллица, пробелы и т.п.).
+  /// Пустая строка — false (пустоту проверяют *ErrorMessage).
+  static bool hasNonAscii(String input) {
+    return !_isAsciiPrintable(input.trim());
+  }
+
   /// Логин FTP: непустой, только ASCII — защита от кириллической опечатки.
   static String? loginErrorMessage(String input) {
     final s = input.trim();
