@@ -5,6 +5,9 @@ abstract final class FtpHostValidator {
     if (s.isEmpty) {
       return 'Укажите адрес сервера';
     }
+    if (isDigitsOnly(s)) {
+      return 'Похоже на IP без точек (например 89.169.46.195)';
+    }
     if (_isIpv4(s) || _isHostname(s)) {
       return null;
     }
@@ -12,6 +15,11 @@ abstract final class FtpHostValidator {
   }
 
   static bool isValid(String input) => errorMessage(input) == null;
+
+  /// Только цифры без точек — типичная опечатка IP без разделителей.
+  static bool isDigitsOnly(String input) {
+    return RegExp(r'^\d{6,}$').hasMatch(input.trim());
+  }
 
   /// В строке есть символы вне печатного ASCII (кириллица, пробелы и т.п.).
   /// Пустая строка — false (пустоту проверяют *ErrorMessage).

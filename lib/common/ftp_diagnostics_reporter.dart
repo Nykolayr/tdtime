@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_easylogger/flutter_logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -147,6 +148,7 @@ class FtpDiagnosticsReporter {
         'deviceBrand': a.manufacturer,
         'deviceModel': a.model,
         'deviceName': '${a.manufacturer} ${a.model}'.trim(),
+        'carrier': await _carrierName(),
       };
     }
     if (Platform.isIOS) {
@@ -162,13 +164,21 @@ class FtpDiagnosticsReporter {
     return {'platform': 'other'};
   }
 
+  /// Имя мобильного оператора (Android, через MainActivity). Без пермишенов.
+  static Future<String?> _carrierName() async {
+    try {
+      const ch = MethodChannel('com.hpace.tdtime/device');
+      final name = await ch.invokeMethod<String>('carrierName');
+      return (name == null || name.isEmpty) ? null : name;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// VPN: Android — tun/ppp/wg интерфейсы; iOS — utun если виден (имя профиля OS не отдаёт).
   static Future<Map<String, dynamic>> _vpnFields() async {
     if (kIsWeb) {
-      return {
-        'vpnActive': false,
-        'vpnHint': 'web',
-      };
+      return {'vpnActive': false, 'vpnHint': 'web'};
     }
     try {
       final names = <String>{};
@@ -188,9 +198,7 @@ class FtpDiagnosticsReporter {
             ? 'utun/vpn iface: ${names.join(',')}'
             : 'ios: имя VPN-профиля система не отдаёт';
       } else {
-        hint = active
-            ? 'iface: ${names.join(',')}'
-            : 'no tun/ppp/wg iface';
+        hint = active ? 'iface: ${names.join(',')}' : 'no tun/ppp/wg iface';
       }
       return {
         'vpnActive': active,
@@ -198,10 +206,7 @@ class FtpDiagnosticsReporter {
         'vpnHint': hint,
       };
     } catch (e) {
-      return {
-        'vpnActive': null,
-        'vpnHint': 'vpn detect failed: $e',
-      };
+      return {'vpnActive': null, 'vpnHint': 'vpn detect failed: $e'};
     }
   }
 

@@ -100,8 +100,37 @@ class Api {
   }
 
   /// Проверка подключения к FTP (порт 21, без шифрования), без смены каталога.
-  Future<bool> testFtpConnection(String host, String login, String password) async {
+  Future<bool> testFtpConnection(
+    String host,
+    String login,
+    String password,
+  ) async {
     logger.Logger.i('testFtpConnection host=$host login=$login');
+    final sw = Stopwatch()..start();
+    try {
+      final s = await Socket.connect(
+        host.trim(),
+        21,
+        timeout: const Duration(seconds: 8),
+      );
+      s.destroy();
+      FtpDiagnosticsReporter.report(
+        stage: 'probe',
+        host: host,
+        login: login,
+        operation: 'tcp21',
+        message: 'tcp21 ok ${sw.elapsedMilliseconds}ms',
+        ok: true,
+      );
+    } catch (e) {
+      FtpDiagnosticsReporter.report(
+        stage: 'probe',
+        host: host,
+        login: login,
+        operation: 'tcp21',
+        message: 'tcp21 fail ${sw.elapsedMilliseconds}ms: $e',
+      );
+    }
     final ftpConnect = FTPConnect(
       host.trim(),
       user: login.trim(),
@@ -148,14 +177,18 @@ class Api {
   /// Legacy-выгрузка только в user_app (без archive).
   /// Успех = uploadFile == true; SIZE — мягкая проверка (не удаляем файл при SIZE fail).
   Future<String> uploadHystorySessionsToFtp(
-      Map<String, dynamic> data, String fileName) async {
+    Map<String, dynamic> data,
+    String fileName,
+  ) async {
     final ttInfo = data['TT_INFO'];
     final codes = ttInfo is Map ? ttInfo['DataMatrix'] : null;
-    final hasCodes = codes is List &&
+    final hasCodes =
+        codes is List &&
         codes.any((c) => c != null && c.toString().trim().isNotEmpty);
     if (!hasCodes) {
       logger.Logger.w(
-          'uploadHystorySessionsToFtp: отказ — пустой DataMatrix, файл $fileName не создаём');
+        'uploadHystorySessionsToFtp: отказ — пустой DataMatrix, файл $fileName не создаём',
+      );
       return 'Отказ: пустой DataMatrix, файл не отправлен';
     }
 
@@ -203,8 +236,7 @@ class Api {
         await tempFile!.delete();
         tempFile = null;
         return '';
-      }()
-          .timeout(Duration(seconds: _ftpTimeout.inSeconds + 15));
+      }().timeout(Duration(seconds: _ftpTimeout.inSeconds + 15));
     } catch (e) {
       logger.Logger.e('Ошибка FTP подключения: $e');
       // Не удаляем remote в catch: STOR мог уже пройти.
@@ -264,7 +296,8 @@ class Api {
   }) async {
     final ttInfo = data['TT_INFO'];
     final codes = ttInfo is Map ? ttInfo['DataMatrix'] : null;
-    final hasCodes = codes is List &&
+    final hasCodes =
+        codes is List &&
         codes.any((c) => c != null && c.toString().trim().isNotEmpty);
     if (!hasCodes) {
       return 'Отказ: пустой DataMatrix, файл не отправлен';
@@ -317,8 +350,7 @@ class Api {
 
         await ftpConnect.disconnect();
         return '';
-      }()
-          .timeout(Duration(seconds: _ftpTimeout.inSeconds + 20));
+      }().timeout(Duration(seconds: _ftpTimeout.inSeconds + 20));
 
       if (liveResult.isNotEmpty) {
         _reportFtpFailure(
@@ -398,12 +430,7 @@ class Api {
       }
 
       final localSize = await tempFile.length();
-      final archOk = await _uploadAndVerify(
-        ftp,
-        tempFile,
-        fileName,
-        localSize,
-      );
+      final archOk = await _uploadAndVerify(ftp, tempFile, fileName, localSize);
       if (archOk != null) {
         logger.Logger.w('Копия в archive не удалась: $archOk');
       }
@@ -433,11 +460,7 @@ class Api {
       await _tryDeleteRemote(ftp, staging);
 
       final uploaded = await ftp
-          .uploadFileWithRetry(
-            file,
-            pRemoteName: staging,
-            pRetryCount: 2,
-          )
+          .uploadFileWithRetry(file, pRemoteName: staging, pRetryCount: 2)
           .timeout(_ftpTimeout);
       logger.Logger.i('STOR $staging uploadFileWithRetry=$uploaded');
       if (!uploaded) {
@@ -455,8 +478,9 @@ class Api {
       // На части серверов RNTO на существующий файл падает — убираем старый.
       await _tryDeleteRemote(ftp, fileName);
       try {
-        final renamed =
-            await ftp.rename(staging, fileName).timeout(_ftpTimeout);
+        final renamed = await ftp
+            .rename(staging, fileName)
+            .timeout(_ftpTimeout);
         if (renamed != true) {
           lastErr = 'Ошибка: rename $staging → $fileName вернул false';
           await _tryDeleteRemote(ftp, staging);
@@ -507,9 +531,7 @@ class Api {
       }
       remoteSize = await readSize();
     }
-    logger.Logger.i(
-      'SIZE $fileName remote=$remoteSize local=$localSize',
-    );
+    logger.Logger.i('SIZE $fileName remote=$remoteSize local=$localSize');
 
     if (remoteSize <= 0) {
       await _tryDeleteRemote(ftp, fileName);
@@ -593,8 +615,10 @@ class Api {
           try {
             final names = await ftpConnect.listDirectoryContentOnlyNames();
             for (final rawName in names) {
-              final fileName =
-                  rawName.replaceAll('/', '').replaceAll('\\', '').trim();
+              final fileName = rawName
+                  .replaceAll('/', '')
+                  .replaceAll('\\', '')
+                  .trim();
               if (!fileName.endsWith('.json')) continue;
               final tmp = await getTemporaryDirectory();
               final local = File('${tmp.path}/restore_$fileName');
@@ -634,8 +658,7 @@ class Api {
         }
 
         await ftpConnect.disconnect();
-      }()
-          .timeout(const Duration(seconds: 45));
+      }().timeout(const Duration(seconds: 45));
     } catch (e) {
       logger.Logger.e('downloadUserArchive: $e');
       try {
@@ -646,7 +669,9 @@ class Api {
   }
 
   Future<void> uploadJsonFile(
-      String fileName, Map<String, dynamic> jsonData) async {
+    String fileName,
+    Map<String, dynamic> jsonData,
+  ) async {
     final c = await _credentials();
     final ftpConnect = _client(c);
 
@@ -688,8 +713,7 @@ class Api {
 
         await ftpConnect.disconnect();
         await tempFile.delete();
-      }()
-          .timeout(_ftpTimeout);
+      }().timeout(_ftpTimeout);
     } catch (e) {
       logger.Logger.e('Ошибка при загрузке JSON файла: $e');
       try {
@@ -719,8 +743,7 @@ class Api {
 
         await ftpConnect.disconnect();
         return jsonDecode(jsonString) as Map<String, dynamic>;
-      }()
-          .timeout(_ftpTimeout);
+      }().timeout(_ftpTimeout);
     } catch (e) {
       logger.Logger.e('Ошибка при скачивании JSON файла: $e');
       try {

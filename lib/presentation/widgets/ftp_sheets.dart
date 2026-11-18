@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:get/get.dart';
+import 'package:tdtime/common/ftp_diagnostics_reporter.dart';
 import 'package:tdtime/common/ftp_host_validator.dart';
 import 'package:tdtime/data/api/api.dart';
 import 'package:tdtime/domain/repository/ftp_config_repository.dart';
@@ -136,6 +137,29 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
       _loginCtrl.text = c.login;
       _passCtrl.text = c.password;
     });
+    _reportUi('ftp_sheet_open');
+  }
+
+  /// UI-события шторки в диагностику — в логах видно, где агент застрял
+  /// до попытки коннекта (валидация, отказ, сохранение).
+  void _reportUi(String operation, {String? message, bool ok = false}) {
+    final h = _hostCtrl.text.trim();
+    FtpDiagnosticsReporter.report(
+      stage: 'ui',
+      host: h.isEmpty ? '-' : h,
+      login: _loginCtrl.text.trim(),
+      operation: operation,
+      message: message,
+      ok: ok,
+    );
+  }
+
+  String _fieldErrorsText() {
+    return [
+      if (_hostError != null) 'host: $_hostError',
+      if (_loginError != null) 'login: $_loginError',
+      if (_passError != null) 'pass: $_passError',
+    ].join('; ');
   }
 
   void _onFieldsChanged() {
@@ -143,7 +167,8 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
     // Ошибки формата показываем по кнопке и держим, пока поле невалидно.
     if (FtpHostValidator.hasNonAscii(_hostCtrl.text)) {
       _hostError = 'Адрес сервера: только латиница и цифры';
-    } else if (_hostError != null) {
+    } else if (FtpHostValidator.isDigitsOnly(_hostCtrl.text) ||
+        _hostError != null) {
       _hostError = FtpHostValidator.errorMessage(_hostCtrl.text);
     }
     if (FtpHostValidator.hasNonAscii(_loginCtrl.text)) {
@@ -211,8 +236,10 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   Future<void> _onCheck() async {
     _unfocusSheet();
     if (!_validateFields()) {
+      _reportUi('ftp_check_blocked', message: _fieldErrorsText());
       return;
     }
+    _reportUi('ftp_check_start');
     setState(() {
       _loadingCheck = true;
       _statusText = null;
@@ -237,6 +264,7 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
   Future<void> _onBind() async {
     _unfocusSheet();
     if (!_validateFields()) {
+      _reportUi('ftp_bind_blocked', message: _fieldErrorsText());
       return;
     }
     if (!_verified) {
@@ -252,12 +280,14 @@ class _FtpSettingsSheetBodyState extends State<_FtpSettingsSheetBody> {
       if (!ok || !mounted) {
         return;
       }
+      _reportUi('ftp_bind_unverified');
     }
     await _repo.saveCredentials(
       host: _hostCtrl.text.trim(),
       login: _loginCtrl.text.trim(),
       password: _passCtrl.text,
     );
+    _reportUi('ftp_bind_saved', ok: true);
     if (!mounted) {
       return;
     }
