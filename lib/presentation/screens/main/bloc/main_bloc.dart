@@ -46,45 +46,54 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
   /// новый файл
   Future<void> _onNewFileEvent(
-      NewFileEvent event, Emitter<MainState> emit) async {
-    emit(state.copyWith(
-      isFileExist: event.isFileExist,
-      filePath: event.fileName,
-    ));
+    NewFileEvent event,
+    Emitter<MainState> emit,
+  ) async {
+    emit(
+      state.copyWith(isFileExist: event.isFileExist, filePath: event.fileName),
+    );
   }
 
   /// сброс ошибки
   Future<void> _onResetErrorEvent(
-      ResetErrorEvent event, Emitter<MainState> emit) async {
+    ResetErrorEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(errorShowMessage: ''));
   }
 
   /// загрузка списка ТЦ
   Future<void> _onLoadMarketCentersEvent(
-      LoadMarketCentersEvent event, Emitter<MainState> emit) async {
+    LoadMarketCentersEvent event,
+    Emitter<MainState> emit,
+  ) async {
     RoutersRepository repo = Get.find<RoutersRepository>();
     emit(state.copyWith(isLoading: true, isFileExist: false));
     String answer = await repo.loadFromFtpTT(event.fileName);
     emit(state.copyWith(isLoading: false));
     Logger.e('answer: $answer');
     if (answer.isEmpty) {
-      emit(state.copyWith(
-        isFileExist: repo.isFileExist,
-        filePath: Get.find<UserRepository>().user.filePath,
-        marketCenters: repo.marketCenters,
-        todayRouters: repo.todayRouters,
-        selectedMarketCenter: repo.todayRouters.isNotEmpty
-            ? repo.todayRouters.first
-            : MarketCenter.init(),
-        errorShowMessage: '',
-      ));
+      emit(
+        state.copyWith(
+          isFileExist: repo.isFileExist,
+          filePath: Get.find<UserRepository>().user.filePath,
+          marketCenters: repo.marketCenters,
+          todayRouters: repo.todayRouters,
+          selectedMarketCenter: repo.todayRouters.isNotEmpty
+              ? repo.todayRouters.first
+              : MarketCenter.init(),
+          errorShowMessage: '',
+        ),
+      );
     } else {
-      emit(state.copyWith(
-        error: answer,
-        isFileExist: false,
-        filePath: event.fileName,
-        errorShowMessage: '', // УБРАНО: Сообщение о несуществующем файле
-      ));
+      emit(
+        state.copyWith(
+          error: answer,
+          isFileExist: false,
+          filePath: event.fileName,
+          errorShowMessage: '', // УБРАНО: Сообщение о несуществующем файле
+        ),
+      );
       await Future.delayed(const Duration(seconds: 8));
       emit(state.copyWith(error: ''));
     }
@@ -92,19 +101,25 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
   /// показ ошибки
   Future<void> _onShowErrorEvent(
-      ShowErrorEvent event, Emitter<MainState> emit) async {
+    ShowErrorEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(errorShowMessage: event.error));
   }
 
   /// выбор торговой точки в списке торговых точек
   Future<void> _onSelectMarketCenterEvent(
-      SelectMarketCenterEvent event, Emitter<MainState> emit) async {
+    SelectMarketCenterEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(selectedMarketCenter: event.marketCenter));
   }
 
   /// выбор дня недели
   Future<void> _onSelectDayEvent(
-      SelectDayEvent event, Emitter<MainState> emit) async {
+    SelectDayEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(weekDay: event.day, isLoading: true));
 
     Get.find<RoutersRepository>().selectDay(event.day);
@@ -129,40 +144,46 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
     // Считаем завершенные ТТ для текущего дня
     // (история не разделена по дням недели, только по датам)
-    Set<String> processedTTs =
-        userRepo.lastDay.listSessions.map((session) => session.id).toSet();
+    Set<String> processedTTs = userRepo.lastDay.listSessions
+        .map((session) => session.id)
+        .toSet();
     int completedTT = processedTTs.length;
 
     int unsentTT = unsentSessions['hasUnsent'] as bool
         ? (unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>)
-            .values
-            .expand((list) => list)
-            .length
+              .values
+              .expand((list) => list)
+              .length
         : 0;
     bool isTotalDay = completedTT >= totalTT;
 
-    emit(state.copyWith(
-      isLoading: false,
-      todayRouters: todayRouters,
-      selectedMarketCenter:
-          todayRouters.isNotEmpty ? todayRouters.first : MarketCenter.init(),
-      shouldShowDaySelection:
-          true, // ОСТАВЛЯЕМ выбор дня - он исчезнет только после начала работы
-      isFirstLogin: false, // Больше не первый вход
-      dayProgress: progress,
-      unsentSessions:
-          unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
-      totalTT: totalTT,
-      completedTT: completedTT,
-      unsentTT: unsentTT,
-      isTotalDay: isTotalDay,
-    ));
+    emit(
+      state.copyWith(
+        isLoading: false,
+        todayRouters: todayRouters,
+        selectedMarketCenter: todayRouters.isNotEmpty
+            ? todayRouters.first
+            : MarketCenter.init(),
+        shouldShowDaySelection:
+            true, // ОСТАВЛЯЕМ выбор дня - он исчезнет только после начала работы
+        isFirstLogin: false, // Больше не первый вход
+        dayProgress: progress,
+        unsentSessions:
+            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
+        totalTT: totalTT,
+        completedTT: completedTT,
+        unsentTT: unsentTT,
+        isTotalDay: isTotalDay,
+      ),
+    );
   }
 
   /// загрузка данных из RoutersRepository
   Future<void> _onLoadRoutersEvent(
-      LoadRoutersEvent event, Emitter<MainState> emit) async {
+    LoadRoutersEvent event,
+    Emitter<MainState> emit,
+  ) async {
     RoutersRepository repo = Get.find<RoutersRepository>();
     UserRepository userRepo = Get.find<UserRepository>();
 
@@ -174,31 +195,31 @@ class MainBloc extends Bloc<MainEvent, MainState> {
         ? userRepo.hystorySessions.last.listSessions.length
         : 0;
 
-    // Рассчитываем unsentTT (сессии которые не отправились)
-    int unsentTT = 0;
-    if (userRepo.hystorySessions.isNotEmpty) {
-      for (var session in userRepo.hystorySessions.last.listSessions) {
-        if (!session.isUploaded) {
-          unsentTT++;
-        }
-      }
-    }
+    // Неотправленные считаем по ВСЕМ дням — кнопка «Отправить все»
+    // не должна прятаться, если недогруженные сессии во вчерашнем дне.
+    Map<String, dynamic> unsentSessions = userRepo.getAllUnsentSessions();
+    int unsentTT = unsentSessions['totalUnsent'] as int? ?? 0;
 
     // Проверяем, все ли ТТ обработаны
     bool isTotalDay = completedTT >= totalTT;
 
-    emit(state.copyWith(
-      marketCenters: repo.marketCenters,
-      todayRouters: repo.todayRouters,
-      selectedMarketCenter: repo.todayRouters.isNotEmpty
-          ? repo.todayRouters.first
-          : MarketCenter.init(),
-      totalTT: totalTT,
-      completedTT: completedTT,
-      unsentTT: unsentTT,
-      isTotalDay: isTotalDay,
-      isFree: repo.todayRouters.isEmpty,
-    ));
+    emit(
+      state.copyWith(
+        marketCenters: repo.marketCenters,
+        todayRouters: repo.todayRouters,
+        selectedMarketCenter: repo.todayRouters.isNotEmpty
+            ? repo.todayRouters.first
+            : MarketCenter.init(),
+        totalTT: totalTT,
+        completedTT: completedTT,
+        unsentTT: unsentTT,
+        unsentSessions:
+            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
+        isTotalDay: isTotalDay,
+        isFree: repo.todayRouters.isEmpty,
+      ),
+    );
 
     // Проверяем первый вход после загрузки данных
     add(CheckFirstLoginEvent());
@@ -206,44 +227,56 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
   /// обновление списка маршрутов
   Future<void> _onUpdateWeekRoutersEvent(
-      UpdateWeekRoutersEvent event, Emitter<MainState> emit) async {
-    List<MarketCenter> todayRouters =
-        Get.find<RoutersRepository>().getMarketCentersForDay(day: event.day);
-    emit(state.copyWith(
-      todayRouters: todayRouters,
-    ));
+    UpdateWeekRoutersEvent event,
+    Emitter<MainState> emit,
+  ) async {
+    List<MarketCenter> todayRouters = Get.find<RoutersRepository>()
+        .getMarketCentersForDay(day: event.day);
+    emit(state.copyWith(todayRouters: todayRouters));
   }
 
   /// удаление сессии
   Future<void> _onDeleteMatrixEvent(
-      DeleteMatrixEvent event, Emitter<MainState> emit) async {
+    DeleteMatrixEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(isLoading: true));
     UserRepository repo = Get.find<UserRepository>();
     await repo.deleteMatrix(id: event.id);
-    emit(state.copyWith(
-      isLoading: false,
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.last,
-    ));
+    emit(
+      state.copyWith(
+        isLoading: false,
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.last,
+      ),
+    );
   }
 
   /// отмена сканирования
   Future<void> _onUndoMatrixEvent(
-      UndoMatrixEvent event, Emitter<MainState> emit) async {
+    UndoMatrixEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     await repo.undoMatrix();
-    emit(state.copyWith(
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.last,
-    ));
+    emit(
+      state.copyWith(
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.last,
+      ),
+    );
   }
 
   /// обновление ID сессии
   Future<void> _onUpdateSessionIdEvent(
-      UpdateSessionIdEvent event, Emitter<MainState> emit) async {
+    UpdateSessionIdEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     String answer = await repo.updateSessionId(
-        oldId: event.oldId, newId: event.newId);
+      oldId: event.oldId,
+      newId: event.newId,
+    );
     if (answer.isNotEmpty) {
       emit(state.copyWith(error: answer));
       await Future.delayed(const Duration(seconds: 6));
@@ -252,43 +285,58 @@ class MainBloc extends Bloc<MainEvent, MainState> {
       await Future.delayed(const Duration(milliseconds: 300));
 
       // Находим индекс сессии, которую обновляем
-      final sessionIndex = repo.lastDay.listSessions
-          .indexWhere((session) => session.id == event.newId);
+      final sessionIndex = repo.lastDay.listSessions.indexWhere(
+        (session) => session.id == event.newId,
+      );
 
       if (sessionIndex != -1) {
         // Создаем новый список сессий с обновленной сессией
-        final updatedSessions =
-            List<SessionScan>.from(repo.lastDay.listSessions);
+        final updatedSessions = List<SessionScan>.from(
+          repo.lastDay.listSessions,
+        );
 
-        emit(state.copyWith(
-          dayHystorySession: HystorySessions(
-            listSessions: updatedSessions,
-            time: repo.lastDay.time,
-            state: repo.lastDay.state,
-            driftDayRowId: repo.lastDay.driftDayRowId,
+        emit(
+          state.copyWith(
+            dayHystorySession: HystorySessions(
+              listSessions: updatedSessions,
+              time: repo.lastDay.time,
+              state: repo.lastDay.state,
+              driftDayRowId: repo.lastDay.driftDayRowId,
+            ),
+            curSession: updatedSessions[sessionIndex],
           ),
-          curSession: updatedSessions[sessionIndex],
-        ));
+        );
       }
     }
   }
 
   /// выход из приложения
   Future<void> _onExitUserEvent(
-      ExitUserEvent event, Emitter<MainState> emit) async {
+    ExitUserEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     await repo.clearUser();
-    emit(state.copyWith(
-        dayHystorySession: repo.lastDay, curSession: SessionScan.init()));
+    emit(
+      state.copyWith(
+        dayHystorySession: repo.lastDay,
+        curSession: SessionScan.init(),
+      ),
+    );
   }
 
   /// начало сессии
   Future<void> _onBeginSessinonEvent(
-      BeginSessinonEvent event, Emitter<MainState> emit) async {
+    BeginSessinonEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repoUser = Get.find<UserRepository>();
     RoutersRepository repoRouters = Get.find<RoutersRepository>();
     String answer = await repoUser.addHystorySessions(
-        id: event.id, sessionId: event.sessionId, position: event.position);
+      id: event.id,
+      sessionId: event.sessionId,
+      position: event.position,
+    );
     if (answer.isNotEmpty) {
       // Сообщаем и в свободном режиме: иначе пользователь думает, что открыл новую ТТ.
       emit(state.copyWith(error: answer));
@@ -304,32 +352,42 @@ class MainBloc extends Bloc<MainEvent, MainState> {
         }
       }
 
-      emit(state.copyWith(
-        todayRouters: repoRouters.todayRouters,
-        curSession: repoUser.lastDay.listSessions.last,
-        shouldShowDaySelection: false, // Скрываем выбор дня после начала сессии
-        isFree: repoRouters.todayRouters.isEmpty,
-        totalTT: repoRouters.todayRouters.length,
-      ));
+      emit(
+        state.copyWith(
+          todayRouters: repoRouters.todayRouters,
+          curSession: repoUser.lastDay.listSessions.last,
+          shouldShowDaySelection:
+              false, // Скрываем выбор дня после начала сессии
+          isFree: repoRouters.todayRouters.isEmpty,
+          totalTT: repoRouters.todayRouters.length,
+        ),
+      );
     }
   }
 
   /// добавление dataMatrix
   Future<void> _onAddMatrixEvent(
-      AddMatrixEvent event, Emitter<MainState> emit) async {
+    AddMatrixEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     String answer = await repo.addMatrix(id: event.id);
     if (answer.isNotEmpty) {
       emit(state.copyWith(error: answer));
     } else {
-      emit(state.copyWith(
+      emit(
+        state.copyWith(
           dayHystorySession: repo.lastDay,
-          curSession: repo.lastDay.listSessions.last));
+          curSession: repo.lastDay.listSessions.last,
+        ),
+      );
     }
   }
 
   Future<void> _onUpdateMatrixCodeEvent(
-      UpdateMatrixCodeEvent event, Emitter<MainState> emit) async {
+    UpdateMatrixCodeEvent event,
+    Emitter<MainState> emit,
+  ) async {
     final repo = Get.find<UserRepository>();
     final answer = await repo.updateMatrixCode(
       oldCode: event.oldCode,
@@ -339,31 +397,39 @@ class MainBloc extends Bloc<MainEvent, MainState> {
       emit(state.copyWith(error: answer));
       return;
     }
-    emit(state.copyWith(
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.last,
-      error: '',
-    ));
+    emit(
+      state.copyWith(
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.last,
+        error: '',
+      ),
+    );
   }
 
   Future<void> _onDeleteMatrixCodeEvent(
-      DeleteMatrixCodeEvent event, Emitter<MainState> emit) async {
+    DeleteMatrixCodeEvent event,
+    Emitter<MainState> emit,
+  ) async {
     final repo = Get.find<UserRepository>();
     final answer = await repo.deleteMatrixCode(code: event.code);
     if (answer.isNotEmpty) {
       emit(state.copyWith(error: answer));
       return;
     }
-    emit(state.copyWith(
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.last,
-      error: '',
-    ));
+    emit(
+      state.copyWith(
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.last,
+        error: '',
+      ),
+    );
   }
 
   /// закрытие дня
   Future<void> _onClosedayEvent(
-      ClosedayEvent event, Emitter<MainState> emit) async {
+    ClosedayEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
 
     emit(state.copyWith(isLoading: true));
@@ -386,29 +452,33 @@ class MainBloc extends Bloc<MainEvent, MainState> {
       Map<String, dynamic> unsentSessions = repo.getAllUnsentSessions();
 
       // Полностью очищаем состояние - как при первом заходе
-      emit(state.copyWith(
-        dayHystorySession: repo.lastDay,
-        curSession: SessionScan.init(),
-        todayRouters: todayRouters,
-        dayProgress: progress,
-        unsentSessions:
-            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
-        hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
-        shouldShowDaySelection:
-            !state.isFree, // Показываем выбор дня только в режиме роутеров
-        totalTT: todayRouters.length,
-        completedTT: 0,
-        unsentTT: 0,
-        isTotalDay: false,
-        error: '',
-        isLoading: false,
-      ));
+      emit(
+        state.copyWith(
+          dayHystorySession: repo.lastDay,
+          curSession: SessionScan.init(),
+          todayRouters: todayRouters,
+          dayProgress: progress,
+          unsentSessions:
+              unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+          hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
+          shouldShowDaySelection:
+              !state.isFree, // Показываем выбор дня только в режиме роутеров
+          totalTT: todayRouters.length,
+          completedTT: 0,
+          unsentTT: 0,
+          isTotalDay: false,
+          error: '',
+          isLoading: false,
+        ),
+      );
     }
   }
 
   /// закрытие сессии
   Future<void> _onCloseSessionEvent(
-      CloseSessionEvent event, Emitter<MainState> emit) async {
+    CloseSessionEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     RoutersRepository routersRepo = Get.find<RoutersRepository>();
 
@@ -434,28 +504,33 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
     final unsentData = repo.getAllUnsentSessions();
 
-    emit(state.copyWith(
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.isNotEmpty
-          ? repo.lastDay.listSessions.last
-          : state.curSession,
-      todayRouters: routersRepo.todayRouters,
-      completedTT: newCompletedTT,
-      unsentTT: newUnsentTT,
-      isTotalDay: isTotalDay,
-      shouldShowDaySelection: false, // Скрываем выбор дня после первой ТТ
-      unsentSessions:
-          unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: unsentData['hasUnsent'] as bool,
-      // Если все ТТ завершены, показываем сообщение о завершении (только в режиме роутеров)
-      error:
-          (isTotalDay && !state.isFree) ? 'Все торговые точки обработаны!' : '',
-    ));
+    emit(
+      state.copyWith(
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.isNotEmpty
+            ? repo.lastDay.listSessions.last
+            : state.curSession,
+        todayRouters: routersRepo.todayRouters,
+        completedTT: newCompletedTT,
+        unsentTT: newUnsentTT,
+        isTotalDay: isTotalDay,
+        shouldShowDaySelection: false, // Скрываем выбор дня после первой ТТ
+        unsentSessions:
+            unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsentData['hasUnsent'] as bool,
+        // Если все ТТ завершены, показываем сообщение о завершении (только в режиме роутеров)
+        error: (isTotalDay && !state.isFree)
+            ? 'Все торговые точки обработаны!'
+            : '',
+      ),
+    );
   }
 
   /// принудительная отправка всех сессий
   Future<void> _onForceUploadAllSessionsEvent(
-      ForceUploadAllSessionsEvent event, Emitter<MainState> emit) async {
+    ForceUploadAllSessionsEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(isLoading: true));
     UserRepository repo = Get.find<UserRepository>();
 
@@ -475,44 +550,52 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     }
     final hasUnsent = unsentSessions['hasUnsent'] as bool;
 
-    emit(state.copyWith(
-      isLoading: false,
-      dayHystorySession: repo.lastDay,
-      curSession: repo.lastDay.listSessions.isNotEmpty
-          ? repo.lastDay.listSessions.last
-          : SessionScan.init(),
-      unsentSessions:
-          unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: hasUnsent,
-      dayProgress: progress,
-      totalTT: totalTT,
-      completedTT: completedTT,
-      unsentTT: unsentTT,
-      isTotalDay: completedTT >= totalTT && totalTT > 0,
-      error: answer.isEmpty
-          ? (hasUnsent ? '' : 'Выгрузка на сервер выполнена')
-          : answer,
-    ));
+    emit(
+      state.copyWith(
+        isLoading: false,
+        dayHystorySession: repo.lastDay,
+        curSession: repo.lastDay.listSessions.isNotEmpty
+            ? repo.lastDay.listSessions.last
+            : SessionScan.init(),
+        unsentSessions:
+            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: hasUnsent,
+        dayProgress: progress,
+        totalTT: totalTT,
+        completedTT: completedTT,
+        unsentTT: unsentTT,
+        isTotalDay: completedTT >= totalTT && totalTT > 0,
+        error: answer.isEmpty
+            ? (hasUnsent ? '' : 'Выгрузка на сервер выполнена')
+            : answer,
+      ),
+    );
     await Future.delayed(const Duration(seconds: 5));
     emit(state.copyWith(error: ''));
   }
 
   /// загрузка неотправленных сессий
   Future<void> _onLoadUnsentSessionsEvent(
-      LoadUnsentSessionsEvent event, Emitter<MainState> emit) async {
+    LoadUnsentSessionsEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository repo = Get.find<UserRepository>();
     Map<String, dynamic> unsentData = repo.getAllUnsentSessions();
 
-    emit(state.copyWith(
-      unsentSessions:
-          unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: unsentData['hasUnsent'] as bool,
-    ));
+    emit(
+      state.copyWith(
+        unsentSessions:
+            unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsentData['hasUnsent'] as bool,
+      ),
+    );
   }
 
   /// отправка сессий для конкретного дня
   Future<void> _onUploadSessionsForDayEvent(
-      UploadSessionsForDayEvent event, Emitter<MainState> emit) async {
+    UploadSessionsForDayEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(isLoading: true));
     UserRepository repo = Get.find<UserRepository>();
 
@@ -526,51 +609,63 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     } else {
       // Обновляем список неотправленных сессий
       Map<String, dynamic> unsentData = repo.getAllUnsentSessions();
-      emit(state.copyWith(
-        unsentSessions:
-            unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
-        hasUnsentSessions: unsentData['hasUnsent'] as bool,
-      ));
+      emit(
+        state.copyWith(
+          unsentSessions:
+              unsentData['unsentByDay'] as Map<String, List<SessionScan>>,
+          hasUnsentSessions: unsentData['hasUnsent'] as bool,
+        ),
+      );
     }
   }
 
   /// восстановление незавершенного дня
   Future<void> _onRestoreUnfinishedDayEvent(
-      RestoreUnfinishedDayEvent event, Emitter<MainState> emit) async {
+    RestoreUnfinishedDayEvent event,
+    Emitter<MainState> emit,
+  ) async {
     RoutersRepository repo = Get.find<RoutersRepository>();
     await repo.restoreUnfinishedDay();
 
-    emit(state.copyWith(
-      todayRouters: repo.todayRouters,
-      selectedMarketCenter: repo.todayRouters.isNotEmpty
-          ? repo.todayRouters.first
-          : MarketCenter.init(),
-      isFree: repo.todayRouters.isEmpty,
-      totalTT: repo.todayRouters.length,
-    ));
+    emit(
+      state.copyWith(
+        todayRouters: repo.todayRouters,
+        selectedMarketCenter: repo.todayRouters.isNotEmpty
+            ? repo.todayRouters.first
+            : MarketCenter.init(),
+        isFree: repo.todayRouters.isEmpty,
+        totalTT: repo.todayRouters.length,
+      ),
+    );
   }
 
   /// получение прогресса дня
   Future<void> _onGetDayProgressEvent(
-      GetDayProgressEvent event, Emitter<MainState> emit) async {
+    GetDayProgressEvent event,
+    Emitter<MainState> emit,
+  ) async {
     RoutersRepository routersRepo = Get.find<RoutersRepository>();
     UserRepository userRepo = Get.find<UserRepository>();
 
     Map<String, dynamic> progress = routersRepo.getDayProgress();
     Map<String, dynamic> unsentSessions = userRepo.getAllUnsentSessions();
 
-    emit(state.copyWith(
-      dayProgress: progress,
-      dayHystorySession: userRepo.lastDay,
-      unsentSessions:
-          unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
-    ));
+    emit(
+      state.copyWith(
+        dayProgress: progress,
+        dayHystorySession: userRepo.lastDay,
+        unsentSessions:
+            unsentSessions['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsentSessions['hasUnsent'] as bool,
+      ),
+    );
   }
 
   /// начало нового дня
   Future<void> _onStartNewDayEvent(
-      StartNewDayEvent event, Emitter<MainState> emit) async {
+    StartNewDayEvent event,
+    Emitter<MainState> emit,
+  ) async {
     UserRepository userRepo = Get.find<UserRepository>();
     RoutersRepository routersRepo = Get.find<RoutersRepository>();
 
@@ -578,23 +673,28 @@ class MainBloc extends Bloc<MainEvent, MainState> {
     await userRepo.closeDay();
 
     // Начинаем новый день
-    routersRepo.todayRouters =
-        routersRepo.getMarketCentersForDay(day: routersRepo.getCurrentDay());
+    routersRepo.todayRouters = routersRepo.getMarketCentersForDay(
+      day: routersRepo.getCurrentDay(),
+    );
     await routersRepo.saveTodayRouters();
 
-    emit(state.copyWith(
-      dayHystorySession: userRepo.lastDay,
-      curSession: SessionScan.init(),
-      todayRouters: routersRepo.todayRouters,
-      selectedMarketCenter: routersRepo.todayRouters.isNotEmpty
-          ? routersRepo.todayRouters.first
-          : MarketCenter.init(),
-    ));
+    emit(
+      state.copyWith(
+        dayHystorySession: userRepo.lastDay,
+        curSession: SessionScan.init(),
+        todayRouters: routersRepo.todayRouters,
+        selectedMarketCenter: routersRepo.todayRouters.isNotEmpty
+            ? routersRepo.todayRouters.first
+            : MarketCenter.init(),
+      ),
+    );
   }
 
   /// проверка первого входа пользователя
   Future<void> _onCheckFirstLoginEvent(
-      CheckFirstLoginEvent event, Emitter<MainState> emit) async {
+    CheckFirstLoginEvent event,
+    Emitter<MainState> emit,
+  ) async {
     final routersRepo = Get.find<RoutersRepository>();
     final userRepo = Get.find<UserRepository>();
 
@@ -609,54 +709,52 @@ class MainBloc extends Bloc<MainEvent, MainState> {
 
     if (lastOpened == null && hasWeekRouters) {
       // Это первый заход И есть данные о днях недели - показываем выбор дня
-      emit(state.copyWith(
-        isFirstLogin: true,
-        shouldShowDaySelection: true,
-      ));
+      emit(state.copyWith(isFirstLogin: true, shouldShowDaySelection: true));
     } else if (!hasWeekRouters) {
       // ТЕСТ: Временно не блокируем работу для тестирования свободного режима
-      emit(state.copyWith(
-        isFirstLogin: false,
-        shouldShowDaySelection: false,
-        // error: 'Нет данных о маршрутах. Обратитесь к администратору.',
-      ));
+      emit(
+        state.copyWith(
+          isFirstLogin: false,
+          shouldShowDaySelection: false,
+          // error: 'Нет данных о маршрутах. Обратитесь к администратору.',
+        ),
+      );
     } else if (lastOpened != null && !hasSessions) {
       // День выбран, но сессий нет - показываем выбор дня снова
-      emit(state.copyWith(
-        isFirstLogin: false,
-        shouldShowDaySelection: true,
-      ));
+      emit(state.copyWith(isFirstLogin: false, shouldShowDaySelection: true));
     } else {
       // Пользователь уже работал ранее и есть сессии
-      emit(state.copyWith(
-        isFirstLogin: false,
-        shouldShowDaySelection: false,
-      ));
+      emit(state.copyWith(isFirstLogin: false, shouldShowDaySelection: false));
     }
   }
 
   /// установка свободного режима
   Future<void> _onSetFreeModeEvent(
-      SetFreeModeEvent event, Emitter<MainState> emit) async {
+    SetFreeModeEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(isFreeMode: event.isFreeMode));
   }
 
   Future<void> _onResendSessionEvent(
-      ResendSessionEvent event, Emitter<MainState> emit) async {
+    ResendSessionEvent event,
+    Emitter<MainState> emit,
+  ) async {
     emit(state.copyWith(isLoading: true));
     final repo = Get.find<UserRepository>();
     final answer = await repo.resendSession(event.session);
     final unsent = repo.getAllUnsentSessions();
-    emit(state.copyWith(
-      isLoading: false,
-      dayHystorySession: repo.lastDay,
-      unsentSessions:
-          unsent['unsentByDay'] as Map<String, List<SessionScan>>,
-      hasUnsentSessions: unsent['hasUnsent'] as bool,
-      error: answer.isEmpty
-          ? 'Файл выгрузки отправлен'
-          : 'Не удалось выгрузить: $answer',
-    ));
+    emit(
+      state.copyWith(
+        isLoading: false,
+        dayHystorySession: repo.lastDay,
+        unsentSessions: unsent['unsentByDay'] as Map<String, List<SessionScan>>,
+        hasUnsentSessions: unsent['hasUnsent'] as bool,
+        error: answer.isEmpty
+            ? 'Файл выгрузки отправлен'
+            : 'Не удалось выгрузить: $answer',
+      ),
+    );
     await Future.delayed(const Duration(seconds: 4));
     emit(state.copyWith(error: ''));
   }

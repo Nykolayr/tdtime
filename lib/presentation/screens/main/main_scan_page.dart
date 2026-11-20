@@ -85,7 +85,8 @@ class MainScanPageState extends State<MainScanPage> {
   /// Проверка свободного режима
   void _checkFreeMode() async {
     await Future.delayed(
-        const Duration(milliseconds: 1000)); // Увеличиваем задержку
+      const Duration(milliseconds: 1000),
+    ); // Увеличиваем задержку
 
     if (mounted) {
       final routersRepo = Get.find<RoutersRepository>();
@@ -93,7 +94,8 @@ class MainScanPageState extends State<MainScanPage> {
 
       Logger.i('_checkFreeMode: isFree = ${state.isFree}');
       Logger.i(
-          '_checkFreeMode: weekRouters.length = ${routersRepo.weekRouters.length}');
+        '_checkFreeMode: weekRouters.length = ${routersRepo.weekRouters.length}',
+      );
       Logger.i('_checkFreeMode: isFileExist = ${routersRepo.isFileExist}');
 
       // Если есть ошибка загрузки, не переходим дальше - остаемся на авторизации
@@ -163,7 +165,8 @@ class MainScanPageState extends State<MainScanPage> {
     final routersRepo = Get.find<RoutersRepository>();
 
     Logger.i(
-        'checkError: weekRouters.length = ${routersRepo.weekRouters.length}');
+      'checkError: weekRouters.length = ${routersRepo.weekRouters.length}',
+    );
     Logger.i('checkError: errorMessage = "${routersRepo.errorMessage}"');
     Logger.i('checkError: errorShowMessage = "${bloc.state.errorShowMessage}"');
     Logger.i('checkError: isFreeMode = ${bloc.state.isFreeMode}');
@@ -177,7 +180,8 @@ class MainScanPageState extends State<MainScanPage> {
     // Если включен свободный режим, не показываем ошибку о маршрутах
     if (bloc.state.isFreeMode) {
       Logger.i(
-          'checkError: Свободный режим активен, пропускаем показ ошибки о маршрутах');
+        'checkError: Свободный режим активен, пропускаем показ ошибки о маршрутах',
+      );
       return;
     }
 
@@ -200,14 +204,17 @@ class MainScanPageState extends State<MainScanPage> {
         // Если включен свободный режим, не показываем ошибку о файле
         if (bloc.state.isFreeMode) {
           Logger.i(
-              'checkError: Свободный режим активен, пропускаем показ ошибки о файле');
+            'checkError: Свободный режим активен, пропускаем показ ошибки о файле',
+          );
           return;
         }
 
-        bloc.add(NewFileEvent(
-          fileName: Get.find<UserRepository>().user.filePath,
-          isFileExist: routersRepo.isFileExist,
-        ));
+        bloc.add(
+          NewFileEvent(
+            fileName: Get.find<UserRepository>().user.filePath,
+            isFileExist: routersRepo.isFileExist,
+          ),
+        );
         // УБРАНО: Показ ошибки о несуществующем файле
         // await showErrorAlert(
         //   context,
@@ -329,10 +336,7 @@ class MainScanPageState extends State<MainScanPage> {
 
     final mc = TtIdParser.findInList(bloc.state.todayRouters, ttId);
     if (mc == null) {
-      await showErrorAlert(
-        context,
-        'ТТ $ttId нет в маршруте на сегодня.',
-      );
+      await showErrorAlert(context, 'ТТ $ttId нет в маршруте на сегодня.');
       return;
     }
 
@@ -373,9 +377,12 @@ class MainScanPageState extends State<MainScanPage> {
     final MarketCenter resolved;
 
     if (parsedId != null) {
-      final fromCatalog =
-          TtIdParser.findInList(routersRepo.marketCenters, parsedId);
-      resolved = fromCatalog ??
+      final fromCatalog = TtIdParser.findInList(
+        routersRepo.marketCenters,
+        parsedId,
+      );
+      resolved =
+          fromCatalog ??
           MarketCenter(
             id: 'free_$parsedId',
             name: parsedId,
@@ -404,12 +411,16 @@ class MainScanPageState extends State<MainScanPage> {
     await startSession(marketCenter: resolved, ttName: sessionLabel);
   }
 
-  Future<void> startSession({MarketCenter? marketCenter, String? ttName}) async {
+  Future<void> startSession({
+    MarketCenter? marketCenter,
+    String? ttName,
+  }) async {
     final mc = marketCenter ?? bloc.state.selectedMarketCenter;
 
     // В свободном режиме — название/код ТТ, в обычном — ID из маршрута.
-    final requestedTtId =
-        !bloc.state.isFree ? mc.id : (ttName ?? mc.name).trim();
+    final requestedTtId = !bloc.state.isFree
+        ? mc.id
+        : (ttName ?? mc.name).trim();
     if (requestedTtId.isEmpty) {
       Logger.e('startSession: пустой ID ТТ');
       return;
@@ -423,7 +434,8 @@ class MainScanPageState extends State<MainScanPage> {
       final lastSession = sessions.last;
       if (lastSession.state != StateSession.close) {
         final openId = lastSession.id.trim();
-        final sameTt = TtIdParser.idsMatch(openId, requestedTtId) ||
+        final sameTt =
+            TtIdParser.idsMatch(openId, requestedTtId) ||
             openId == requestedTtId;
 
         if (sameTt) {
@@ -433,7 +445,8 @@ class MainScanPageState extends State<MainScanPage> {
         }
 
         Logger.w(
-            'startSession: запрошена $requestedTtId, но открыта $openId — блокируем подмену');
+          'startSession: запрошена $requestedTtId, но открыта $openId — блокируем подмену',
+        );
         if (!mounted) return;
         await showErrorAlert(
           context,
@@ -484,12 +497,14 @@ class MainScanPageState extends State<MainScanPage> {
 
     final sessionId = requestedTtId;
 
-    bloc.add(BeginSessinonEvent(
-      id: requestedTtId,
-      sessionId: sessionId,
-      position: position,
-      marketCenter: bloc.state.isFree ? null : mc,
-    ));
+    bloc.add(
+      BeginSessinonEvent(
+        id: requestedTtId,
+        sessionId: sessionId,
+        position: position,
+        marketCenter: bloc.state.isFree ? null : mc,
+      ),
+    );
 
     await Future.delayed(const Duration(milliseconds: 500));
 
@@ -497,10 +512,12 @@ class MainScanPageState extends State<MainScanPage> {
     final openedId = userRepo.lastDay.listSessions.isNotEmpty
         ? userRepo.lastDay.listSessions.last.id.trim()
         : '';
-    final lastClosed = userRepo.lastDay.listSessions.isNotEmpty &&
+    final lastClosed =
+        userRepo.lastDay.listSessions.isNotEmpty &&
         userRepo.lastDay.listSessions.last.state == StateSession.close;
     // После успешного Begin последняя сессия должна быть requested и не close.
-    final openedOk = !lastClosed &&
+    final openedOk =
+        !lastClosed &&
         openedId.isNotEmpty &&
         (TtIdParser.idsMatch(openedId, requestedTtId) ||
             openedId == requestedTtId);
@@ -511,15 +528,16 @@ class MainScanPageState extends State<MainScanPage> {
     if (!openedOk) {
       final blocError = bloc.state.error.trim();
       Logger.e(
-          'startSession: после Begin ожидалась $requestedTtId, в state $openedId'
-          '${blocError.isNotEmpty ? ", error=$blocError" : ""}');
+        'startSession: после Begin ожидалась $requestedTtId, в state $openedId'
+        '${blocError.isNotEmpty ? ", error=$blocError" : ""}',
+      );
       if (mounted) {
         await showErrorAlert(
           context,
           blocError.isNotEmpty
               ? blocError
               : 'Не удалось открыть ТТ $requestedTtId.\n'
-                  'Сейчас в приложении: ${openedId.isEmpty ? "—" : openedId}',
+                    'Сейчас в приложении: ${openedId.isEmpty ? "—" : openedId}',
         );
       }
       return;
@@ -602,6 +620,7 @@ class MainScanPageState extends State<MainScanPage> {
         unsentTT: unsent,
         codesTotal: status['codesTotal'] as int? ?? 0,
         codesPending: status['codesPending'] as int? ?? 0,
+        openTT: status['openTT'] as int? ?? 0,
         isDayClosed: state.dayHystorySession.state == StateSession.close,
         onViewHistory: () {
           GoRouter.of(context).go('/main/history');
@@ -662,19 +681,21 @@ class MainScanPageState extends State<MainScanPage> {
             'Обработано: $completed из $total торговых точек',
             style: AppText.text12.copyWith(color: AppColor.white),
           ),
-          Builder(builder: (_) {
-            final status = Get.find<UserRepository>().getTodayUploadStatus();
-            final codesTotal = status['codesTotal'] as int? ?? 0;
-            final codesPending = status['codesPending'] as int? ?? 0;
-            return Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Кодов сохранено: $codesTotal'
-                '${codesPending > 0 ? ' (неотпр.: $codesPending)' : ''}',
-                style: AppText.text12.copyWith(color: AppColor.white),
-              ),
-            );
-          }),
+          Builder(
+            builder: (_) {
+              final status = Get.find<UserRepository>().getTodayUploadStatus();
+              final codesTotal = status['codesTotal'] as int? ?? 0;
+              final codesPending = status['codesPending'] as int? ?? 0;
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Кодов сохранено: $codesTotal'
+                  '${codesPending > 0 ? ' (неотпр.: $codesPending)' : ''}',
+                  style: AppText.text12.copyWith(color: AppColor.white),
+                ),
+              );
+            },
+          ),
           if (completed < total) ...[
             const Gap(4),
             Text(
@@ -751,9 +772,7 @@ class MainScanPageState extends State<MainScanPage> {
         if (hasAnyUnsent) ...[
           Text(
             'Есть неотправленные сессии из предыдущих дней',
-            style: AppText.medium12.copyWith(
-              color: AppColor.redError,
-            ),
+            style: AppText.medium12.copyWith(color: AppColor.redError),
           ),
           const Gap(8),
           ButtonWide(
@@ -812,8 +831,9 @@ class MainScanPageState extends State<MainScanPage> {
                         children: [
                           Text(
                             'День: $dayKey',
-                            style: AppText.medium14
-                                .copyWith(color: AppColor.blueFon),
+                            style: AppText.medium14.copyWith(
+                              color: AppColor.blueFon,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -853,154 +873,154 @@ class MainScanPageState extends State<MainScanPage> {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<MainBloc, MainState>(
-        bloc: bloc,
-        buildWhen: (previous, current) {
-          return previous.totalTT != current.totalTT ||
-              previous.completedTT != current.completedTT ||
-              previous.unsentTT != current.unsentTT ||
-              previous.isTotalDay != current.isTotalDay ||
-              previous.hasUnsentSessions != current.hasUnsentSessions ||
-              previous.shouldShowDaySelection !=
-                  current.shouldShowDaySelection ||
-              previous.dayHystorySession.listSessions.length !=
-                  current.dayHystorySession.listSessions.length ||
-              previous.dayHystorySession.state !=
-                  current.dayHystorySession.state ||
-              previous.isFree != current.isFree ||
-              previous.isLoading != current.isLoading ||
-              previous.todayRouters.length != current.todayRouters.length ||
-              previous.error != current.error ||
-              previous.errorShowMessage != current.errorShowMessage;
-        },
-        builder: (context, state) {
-          return Scaffold(
-            extendBodyBehindAppBar: true,
-            appBar: AppBars(
-              title: 'Сканирование',
-              isBack: false,
-              isLeft: true,
-              showLogButton: true,
-            ),
-            body: Stack(
-              children: [
-                Container(
-                  height: MediaQuery.of(context).size.height,
-                  width: MediaQuery.of(context).size.width,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-                  color: AppColor.blueFon,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        const Gap(70),
-                        // Прогресс дня
-                        _buildDayProgressWidget(state),
-                      ],
-                    ),
-                  ),
+      bloc: bloc,
+      buildWhen: (previous, current) {
+        return previous.totalTT != current.totalTT ||
+            previous.completedTT != current.completedTT ||
+            previous.unsentTT != current.unsentTT ||
+            previous.isTotalDay != current.isTotalDay ||
+            previous.hasUnsentSessions != current.hasUnsentSessions ||
+            previous.shouldShowDaySelection != current.shouldShowDaySelection ||
+            previous.dayHystorySession.listSessions.length !=
+                current.dayHystorySession.listSessions.length ||
+            previous.dayHystorySession.state !=
+                current.dayHystorySession.state ||
+            previous.isFree != current.isFree ||
+            previous.isLoading != current.isLoading ||
+            previous.todayRouters.length != current.todayRouters.length ||
+            previous.error != current.error ||
+            previous.errorShowMessage != current.errorShowMessage;
+      },
+      builder: (context, state) {
+        return Scaffold(
+          extendBodyBehindAppBar: true,
+          appBar: AppBars(
+            title: 'Сканирование',
+            isBack: false,
+            isLeft: true,
+            showLogButton: true,
+          ),
+          body: Stack(
+            children: [
+              Container(
+                height: MediaQuery.of(context).size.height,
+                width: MediaQuery.of(context).size.width,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 40,
                 ),
-                Positioned(
-                  bottom: 170,
-                  left: 20,
-                  right: 20,
+                color: AppColor.blueFon,
+                child: SingleChildScrollView(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (state.shouldShowDaySelection && !state.isFree)
-                        UniversalDropdown<WeekDay>(
-                          items: WeekDay.values,
-                          value: selectedDay,
-                          onChanged: (day) {
-                            if (day != null) {
-                              setState(() => selectedDay = day);
-                              bloc.add(SelectDayEvent(day: day));
-                            }
-                          },
-                          label: 'Выберите день недели',
-                          itemToString: (day) => day.title,
-                        ),
+                      const Gap(70),
+                      // Прогресс дня
+                      _buildDayProgressWidget(state),
                     ],
                   ),
                 ),
-                Positioned(
-                  bottom: 0,
-                  left: 20,
-                  child: SizedBox(
-                    width: MediaQuery.of(context).size.width - 40,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!state.isFree && state.todayRouters.isNotEmpty) ...[
-                          Text(
-                            'Осталось ${state.todayRouters.length} ТТ.\nОтсканируйте QR торговой точки.',
-                            style: AppText.text12
-                                .copyWith(color: AppColor.white),
-                            textAlign: TextAlign.center,
-                          ),
-                          const Gap(8),
-                          ButtonWide(
-                            text: state.dayHystorySession.listSessions.isEmpty
-                                ? 'Начать работу'
-                                : 'Дальше',
-                            iconPath: 'assets/svg/qr_code.svg',
-                            onPressed: _startRouteModeSession,
-                          ),
-                        ] else ...[
-                          // Свободный режим или нет ТТ на сегодня — всегда кнопка.
-                          ButtonWide(
-                            text: 'Дальше',
-                            iconPath: 'assets/svg/reader.svg',
-                            onPressed: () {
-                              _startFreeModeSession();
-                            },
-                          ),
-                        ],
-                        const Gap(5),
-                        if (state
-                            .dayHystorySession.listSessions.isNotEmpty) ...[
-                          const Gap(10),
-                          if (state.dayHystorySession.state !=
-                              StateSession.close)
-                            _buildCloseDayButton(state)
-                          else
-                            _buildDayClosedMessage(),
-                        ],
-                        SizedBox(
-                          width: MediaQuery.of(context).size.width - 40,
-                          height: 40,
-                          child: (state.error.isNotEmpty || error.isNotEmpty)
-                              ? Column(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        state.error.isNotEmpty
-                                            ? state.error
-                                            : error,
-                                        style: AppText.medium14.copyWith(
-                                          color: AppColor.redError,
-                                        ),
-                                        softWrap: true,
-                                        maxLines: 4,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : null,
+              ),
+              Positioned(
+                bottom: 170,
+                left: 20,
+                right: 20,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (state.shouldShowDaySelection && !state.isFree)
+                      UniversalDropdown<WeekDay>(
+                        items: WeekDay.values,
+                        value: selectedDay,
+                        onChanged: (day) {
+                          if (day != null) {
+                            setState(() => selectedDay = day);
+                            bloc.add(SelectDayEvent(day: day));
+                          }
+                        },
+                        label: 'Выберите день недели',
+                        itemToString: (day) => day.title,
+                      ),
+                  ],
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                left: 20,
+                child: SizedBox(
+                  width: MediaQuery.of(context).size.width - 40,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!state.isFree && state.todayRouters.isNotEmpty) ...[
+                        Text(
+                          'Осталось ${state.todayRouters.length} ТТ.\nОтсканируйте QR торговой точки.',
+                          style: AppText.text12.copyWith(color: AppColor.white),
+                          textAlign: TextAlign.center,
+                        ),
+                        const Gap(8),
+                        ButtonWide(
+                          text: state.dayHystorySession.listSessions.isEmpty
+                              ? 'Начать работу'
+                              : 'Дальше',
+                          iconPath: 'assets/svg/qr_code.svg',
+                          onPressed: _startRouteModeSession,
+                        ),
+                      ] else ...[
+                        // Свободный режим или нет ТТ на сегодня — всегда кнопка.
+                        ButtonWide(
+                          text: 'Дальше',
+                          iconPath: 'assets/svg/reader.svg',
+                          onPressed: () {
+                            _startFreeModeSession();
+                          },
                         ),
                       ],
-                    ),
+                      const Gap(5),
+                      if (state.dayHystorySession.listSessions.isNotEmpty) ...[
+                        const Gap(10),
+                        if (state.dayHystorySession.state != StateSession.close)
+                          _buildCloseDayButton(state)
+                        else
+                          _buildDayClosedMessage(),
+                      ],
+                      SizedBox(
+                        width: MediaQuery.of(context).size.width - 40,
+                        height: 40,
+                        child: (state.error.isNotEmpty || error.isNotEmpty)
+                            ? Column(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      state.error.isNotEmpty
+                                          ? state.error
+                                          : error,
+                                      style: AppText.medium14.copyWith(
+                                        color: AppColor.redError,
+                                      ),
+                                      softWrap: true,
+                                      maxLines: 4,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : null,
+                      ),
+                    ],
                   ),
                 ),
-                if (state.isLoading || isLoading)
-                  const Center(
-                      child: CircularProgressIndicator.adaptive(
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(AppColor.white))),
-              ],
-            ),
-          );
-        });
+              ),
+              if (state.isLoading || isLoading)
+                const Center(
+                  child: CircularProgressIndicator.adaptive(
+                    valueColor: AlwaysStoppedAnimation<Color>(AppColor.white),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   /// Счетчик неотправленных сессий
@@ -1030,11 +1050,7 @@ class MainScanPageState extends State<MainScanPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.check_circle,
-            color: AppColor.green,
-            size: 20,
-          ),
+          const Icon(Icons.check_circle, color: AppColor.green, size: 20),
           const Gap(8),
           Flexible(
             child: Text(

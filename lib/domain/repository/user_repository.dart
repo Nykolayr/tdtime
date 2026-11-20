@@ -73,7 +73,8 @@ class UserRepository {
 
     // Архив с FTP поднимаем из injects после регистрации Api — здесь не ждём сеть.
     Logger.i(
-        'lastDay init sessions=${lastDay.listSessions.length} state=${lastDay.state}');
+      'lastDay init sessions=${lastDay.listSessions.length} state=${lastDay.state}',
+    );
   }
 
   /// Новый «день» при смене маршрута (выбор дня недели).
@@ -118,10 +119,12 @@ class UserRepository {
 
     for (var day in hystorySessions) {
       List<SessionScan> unsentSessions = day.listSessions
-          .where((session) =>
-              session.state == StateSession.close &&
-              !session.isUploaded &&
-              session.hasScannedCodes)
+          .where(
+            (session) =>
+                session.state == StateSession.close &&
+                !session.isUploaded &&
+                session.hasScannedCodes,
+          )
           .toList();
 
       if (unsentSessions.isNotEmpty) {
@@ -168,7 +171,8 @@ class UserRepository {
   Future<String> _uploadSessionToFtp(SessionScan session) async {
     if (!_isSessionReadyForUpload(session)) {
       Logger.w(
-          'Пропуск выгрузки сессии ${session.id}: нет отсканированных кодов');
+        'Пропуск выгрузки сессии ${session.id}: нет отсканированных кодов',
+      );
       return 'Пропуск: нет кодов для выгрузки';
     }
     final payload = await _ftpPayloadFor(session);
@@ -294,15 +298,18 @@ class UserRepository {
   }
 
   /// Обновление ID сессии
-  Future<String> updateSessionId(
-      {required String oldId, required String newId}) async {
+  Future<String> updateSessionId({
+    required String oldId,
+    required String newId,
+  }) async {
     final session = lastDay.listSessions.firstWhereOrNull((e) => e.id == oldId);
     if (session == null) {
       return 'Сессия не найдена!';
     }
 
-    final existingSession =
-        lastDay.listSessions.firstWhereOrNull((e) => e.id == newId);
+    final existingSession = lastDay.listSessions.firstWhereOrNull(
+      (e) => e.id == newId,
+    );
     if (existingSession != null) {
       return 'Сессия с таким ID уже существует!';
     }
@@ -331,16 +338,17 @@ class UserRepository {
     session.state = StateSession.close;
     session.isUploaded = false;
     await _historyStore.persistSessionFlags(session);
-    Logger.i(
-        'closeSession: ТТ ${session.id} закрыта локально, пробуем FTP...');
+    Logger.i('closeSession: ТТ ${session.id} закрыта локально, пробуем FTP...');
 
     // 2) Попытка выгрузки; любой сбой — только инфо, сессия уже закрыта.
     String answer = '';
     try {
-      answer = await _uploadSessionToFtp(session)
-          .timeout(const Duration(seconds: 55), onTimeout: () {
-        return 'FTP: таймаут 55 сек';
-      });
+      answer = await _uploadSessionToFtp(session).timeout(
+        const Duration(seconds: 55),
+        onTimeout: () {
+          return 'FTP: таймаут 55 сек';
+        },
+      );
     } catch (e) {
       answer = e.toString();
       Logger.e('closeSession: FTP исключение: $e');
@@ -353,8 +361,7 @@ class UserRepository {
       return '';
     }
 
-    Logger.w(
-        'FTP загрузка не удалась, данные сохранены локально: $answer');
+    Logger.w('FTP загрузка не удалась, данные сохранены локально: $answer');
     return 'Сохранено на устройстве. На сервер отправим при связи.';
   }
 
@@ -393,7 +400,8 @@ class UserRepository {
               Logger.i('Сессия ${session.id} успешно отправлена повторно');
             } else {
               Logger.w(
-                  'Не удалось повторно отправить сессию ${session.id}: $answer');
+                'Не удалось повторно отправить сессию ${session.id}: $answer',
+              );
             }
           } catch (e) {
             Logger.e('Ошибка при повторной отправке сессии ${session.id}: $e');
@@ -411,10 +419,12 @@ class UserRepository {
     int codesTotal = 0;
     int codesUploaded = 0;
     int codesPending = 0;
+    int openTT = 0;
 
     for (var session in lastDay.listSessions) {
-      final codeCount =
-          session.dataMatrix.where((c) => c.trim().isNotEmpty).length;
+      final codeCount = session.dataMatrix
+          .where((c) => c.trim().isNotEmpty)
+          .length;
       if (session.state == StateSession.close && session.hasScannedCodes) {
         totalClosed++;
         codesTotal += codeCount;
@@ -428,6 +438,7 @@ class UserRepository {
       } else if (session.hasScannedCodes) {
         // открытая/в работе — тоже считаем сохранённые коды
         codesTotal += codeCount;
+        openTT++;
       }
     }
 
@@ -435,6 +446,7 @@ class UserRepository {
       'totalClosed': totalClosed,
       'uploaded': uploaded,
       'pending': pending,
+      'openTT': openTT,
       'allUploaded': totalClosed > 0 && pending == 0,
       'codesTotal': codesTotal,
       'codesUploaded': codesUploaded,
@@ -464,7 +476,10 @@ class UserRepository {
     try {
       Logger.i('restoreExportArchiveFromFtp: старт для ${user.id}');
       final items = await Api()
-          .downloadUserArchive(userId: user.id, days: ExportArchiveStore.retentionDays)
+          .downloadUserArchive(
+            userId: user.id,
+            days: ExportArchiveStore.retentionDays,
+          )
           .timeout(const Duration(seconds: 45), onTimeout: () => []);
 
       var imported = 0;
@@ -486,7 +501,8 @@ class UserRepository {
         }
       }
       Logger.i(
-          'restoreExportArchiveFromFtp: файлов=${items.length}, импорт сессий=$imported');
+        'restoreExportArchiveFromFtp: файлов=${items.length}, импорт сессий=$imported',
+      );
     } catch (e) {
       Logger.w('restoreExportArchiveFromFtp: $e');
     }
@@ -523,8 +539,8 @@ class UserRepository {
       final dtRaw = (ttMap['DATE_TIME'] ?? '').toString();
       // формат dd.mm.yyyy HH:mm
       final m = RegExp(
-              r'(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})')
-          .firstMatch(dtRaw);
+        r'(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})',
+      ).firstMatch(dtRaw);
       if (m != null) {
         sessionTime = DateTime(
           int.parse(m.group(3)!),
@@ -554,7 +570,11 @@ class UserRepository {
       }
       if (day == null) {
         day = HystorySessions.init();
-        day.time = DateTime(sessionTime.year, sessionTime.month, sessionTime.day);
+        day.time = DateTime(
+          sessionTime.year,
+          sessionTime.month,
+          sessionTime.day,
+        );
         day.state = StateSession.close;
         hystorySessions.add(day);
         await _historyStore.insertNewDay(day);
@@ -650,12 +670,27 @@ class UserRepository {
     return 'Отправлено: $successCount, Ошибок: $failCount. Последняя ошибка: $lastError';
   }
 
+  /// Если «последний день» относится к вчерашней дате — создаём новый.
+  /// Иначе утренние сканы прикрепляются ко вчерашней записи дня.
+  Future<void> _ensureTodayDay() async {
+    final now = DateTime.now();
+    final t = lastDay.time;
+    if (t.year == now.year && t.month == now.month && t.day == now.day) {
+      return;
+    }
+    final d = HystorySessions.init();
+    hystorySessions.add(d);
+    await _historyStore.insertNewDay(d);
+    Logger.i('_ensureTodayDay: новый день ${d.time} (старый $t)');
+  }
+
   /// Добавление сессии
   Future<String> addHystorySessions({
     required String id,
     required String sessionId,
     required Position position,
   }) async {
+    await _ensureTodayDay();
     // Блокируем только незакрытую сессию с тем же ID.
     // Закрытую ТТ можно открыть снова (повторный визит в тот же день).
     final openSame = lastDay.listSessions.firstWhereOrNull(
@@ -664,7 +699,8 @@ class UserRepository {
           (e.id == sessionId || TtIdParser.idsMatch(e.id, sessionId)),
     );
     Logger.i(
-        'addHystorySessions ${lastDay.listSessions.length} sessionId=$sessionId, ttId=$id, position=$position');
+      'addHystorySessions ${lastDay.listSessions.length} sessionId=$sessionId, ttId=$id, position=$position',
+    );
     if (openSame != null) {
       return 'Эта ТТ уже открыта. Сначала закончите текущее сканирование.';
     } else {
@@ -673,15 +709,19 @@ class UserRepository {
       tempSession.position = position;
       tempSession.time = DateTime.now();
       Logger.i(
-          'addHystorySessions: ДО добавления lastDay.listSessions.length = ${lastDay.listSessions.length}');
+        'addHystorySessions: ДО добавления lastDay.listSessions.length = ${lastDay.listSessions.length}',
+      );
       Logger.i(
-          'addHystorySessions: ДО добавления hystorySessions.last.listSessions.length = ${hystorySessions.last.listSessions.length}');
+        'addHystorySessions: ДО добавления hystorySessions.last.listSessions.length = ${hystorySessions.last.listSessions.length}',
+      );
       lastDay.addSession(tempSession);
       lastDay.state = StateSession.open;
       Logger.i(
-          'addHystorySessions: после добавления lastDay.listSessions.length = ${lastDay.listSessions.length}');
+        'addHystorySessions: после добавления lastDay.listSessions.length = ${lastDay.listSessions.length}',
+      );
       Logger.i(
-          'addHystorySessions: после добавления hystorySessions.last.listSessions.length = ${hystorySessions.last.listSessions.length}');
+        'addHystorySessions: после добавления hystorySessions.last.listSessions.length = ${hystorySessions.last.listSessions.length}',
+      );
       await _historyStore.insertSessionForDay(lastDay, tempSession);
     }
     return '';
@@ -761,10 +801,7 @@ class UserRepository {
     if (!removed) return 'Код не найден';
     final sid = session.driftRowId;
     if (sid != null) {
-      await _historyStore.deleteScanLineCode(
-        sessionDriftId: sid,
-        code: target,
-      );
+      await _historyStore.deleteScanLineCode(sessionDriftId: sid, code: target);
     }
     return '';
   }
@@ -812,8 +849,8 @@ class UserRepository {
   /// Проверка первого входа пользователя
   Future<void> checkFirstLogin() async {
     // Проверяем, есть ли сохраненные данные о последнем открытом дне
-    final lastOpened =
-        await Get.find<RoutersRepository>().loadLastOpenedWeekDay();
+    final lastOpened = await Get.find<RoutersRepository>()
+        .loadLastOpenedWeekDay();
 
     if (lastOpened == null) {
       // Это первый заход - нужно показать выбор дня
@@ -853,5 +890,4 @@ class UserRepository {
   Future<void> saveUserToLocal() async {
     await LocalData.saveJson(json: user.toJson(), key: LocalDataKey.user);
   }
-
 }

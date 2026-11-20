@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:tdtime/common/tt_id_parser.dart';
 import 'package:tdtime/common/utils.dart';
 import 'package:tdtime/domain/repository/routers_repository.dart';
+import 'package:tdtime/domain/repository/user_repository.dart';
 import 'package:tdtime/presentation/screens/main/bloc/main_bloc.dart';
 import 'package:tdtime/presentation/screens/scan/qr_code_scan.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
@@ -39,18 +40,12 @@ class EditIdModal extends StatelessWidget {
       final catalog = Get.find<RoutersRepository>();
       final mc = TtIdParser.findInList(catalog.marketCenters, parsed);
       if (mc == null) {
-        await showErrorAlert(
-          context,
-          'ТТ $parsed не найдена в справочнике.',
-        );
+        await showErrorAlert(context, 'ТТ $parsed не найдена в справочнике.');
         return null;
       }
     }
 
-    final confirmed = await showTtStartConfirmation(
-      context,
-      ttId: parsed,
-    );
+    final confirmed = await showTtStartConfirmation(context, ttId: parsed);
     if (!confirmed) return null;
 
     return parsed;
@@ -94,14 +89,12 @@ class EditIdModal extends StatelessWidget {
               if (scanResult?.rawValue == null || !context.mounted) return;
               if (scanResult!.format == BarcodeFormat.dataMatrix) return;
 
-              final newId =
-                  await _resolveNewId(context, scanResult.rawValue!);
+              final newId = await _resolveNewId(context, scanResult.rawValue!);
               if (newId == null || !context.mounted) return;
 
-              Get.find<MainBloc>().add(UpdateSessionIdEvent(
-                oldId: currentId,
-                newId: newId,
-              ));
+              Get.find<MainBloc>().add(
+                UpdateSessionIdEvent(oldId: currentId, newId: newId),
+              );
               if (context.mounted) {
                 Navigator.of(context).pop();
               }
@@ -112,8 +105,10 @@ class EditIdModal extends StatelessWidget {
             text: 'Удалить ТТ',
             iconPath: 'assets/svg/trash.svg',
             onPressed: () async {
-              bool? result =
-                  await showDeleteConfirmationModal(context, currentId);
+              bool? result = await showDeleteConfirmationModal(
+                context,
+                currentId,
+              );
               if (result == true) {
                 // ignore: use_build_context_synchronously
                 Navigator.of(context).pop();
@@ -128,13 +123,23 @@ class EditIdModal extends StatelessWidget {
   Future<bool?> showDeleteConfirmationModal(BuildContext context, String id) {
     final Completer<bool?> completer = Completer<bool?>();
 
+    final alreadySent = Get.find<UserRepository>().lastDay.listSessions.any(
+      (e) => e.id == id && e.isUploaded,
+    );
+
     showModalContent(
       context,
       'Подтверждение удаления',
-      const Column(
+      Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Вы уверены, что хотите удалить сессию ТТ?'),
+          Text(
+            alreadySent
+                ? 'Эта ТТ уже отправлена на сервер. Удаление '
+                      'только на телефоне — файл на сервере останется '
+                      'и попадёт в 1С. Удалить локально?'
+                : 'Вы уверены, что хотите удалить сессию ТТ?',
+          ),
         ],
       ),
       () {

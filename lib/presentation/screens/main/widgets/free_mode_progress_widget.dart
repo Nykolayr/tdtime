@@ -8,6 +8,7 @@ class FreeModeProgressWidget extends StatelessWidget {
   final int unsentTT;
   final int codesTotal;
   final int codesPending;
+  final int openTT;
   final VoidCallback onViewHistory;
   final VoidCallback? onUploadAll;
   final bool isDayClosed;
@@ -18,6 +19,7 @@ class FreeModeProgressWidget extends StatelessWidget {
     required this.unsentTT,
     this.codesTotal = 0,
     this.codesPending = 0,
+    this.openTT = 0,
     required this.onViewHistory,
     this.onUploadAll,
     this.isDayClosed = false,
@@ -33,9 +35,10 @@ class FreeModeProgressWidget extends StatelessWidget {
             : AppColor.blueFon2,
         borderRadius: AppDif.borderRadius10,
         border: Border.all(
-            color: isDayClosed
-                ? AppColor.green
-                : AppColor.white.withValues(alpha: 0.3)),
+          color: isDayClosed
+              ? AppColor.green
+              : AppColor.white.withValues(alpha: 0.3),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,7 +54,8 @@ class FreeModeProgressWidget extends StatelessWidget {
               Text(
                 isDayClosed ? 'День завершен' : 'Прогресс дня',
                 style: AppText.medium12.copyWith(
-                    color: isDayClosed ? AppColor.green : AppColor.white),
+                  color: isDayClosed ? AppColor.green : AppColor.white,
+                ),
               ),
             ],
           ),
@@ -70,6 +74,14 @@ class FreeModeProgressWidget extends StatelessWidget {
             const Gap(4),
             Text(
               'Неотправлено ТТ: $unsentTT',
+              style: AppText.text12.copyWith(color: Colors.red),
+            ),
+          ],
+          if (openTT > 0) ...[
+            const Gap(4),
+            Text(
+              'Незавершённых посещений: $openTT — '
+              'их коды не отправятся',
               style: AppText.text12.copyWith(color: Colors.red),
             ),
           ],

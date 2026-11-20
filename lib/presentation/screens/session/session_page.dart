@@ -38,6 +38,7 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
   String error = '';
   String _portMatrixStatus = 'Не подключен';
   bool isLoading = false;
+
   /// Результат последнего скана с камеры (null, если закрыли экран без скана).
   Barcode? _cameraScanResult;
   final PortMatrixRepository _portMatrixRepository =
@@ -51,23 +52,24 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
         ? 'Устройство не выбрано'
         : 'Устройство выбрано: ${_portMatrixRepository.defaultDevice!.name}';
     _isPortMatrixConnected = _portMatrixRepository.isConnected;
-    _portConnectionSubscription =
-        _portMatrixRepository.connectionStream.listen((connected) {
-      if (!mounted) return;
-      setState(() {
-        _isPortMatrixConnected = connected;
-        if (connected) {
-          final name =
-              _portMatrixRepository.defaultDevice?.name ?? 'Port Matrix';
-          _portMatrixStatus = 'Подключен: $name';
-        } else if (_portMatrixRepository.defaultDevice != null) {
-          _portMatrixStatus =
-              'Отключен: ${_portMatrixRepository.defaultDevice!.name}';
-        } else {
-          _portMatrixStatus = 'Не подключен';
-        }
-      });
-    });
+    _portConnectionSubscription = _portMatrixRepository.connectionStream.listen(
+      (connected) {
+        if (!mounted) return;
+        setState(() {
+          _isPortMatrixConnected = connected;
+          if (connected) {
+            final name =
+                _portMatrixRepository.defaultDevice?.name ?? 'Port Matrix';
+            _portMatrixStatus = 'Подключен: $name';
+          } else if (_portMatrixRepository.defaultDevice != null) {
+            _portMatrixStatus =
+                'Отключен: ${_portMatrixRepository.defaultDevice!.name}';
+          } else {
+            _portMatrixStatus = 'Не подключен';
+          }
+        });
+      },
+    );
     _portScanSubscription = _portMatrixRepository.scanCodeStream.listen((code) {
       final parsed = code.trim();
       if (parsed.isEmpty) return;
@@ -137,8 +139,9 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
     setState(() {
       _isConnectingPortMatrix = false;
       _isPortMatrixConnected = connected;
-      _portMatrixStatus =
-          connected ? 'Подключен: ${targetDevice!.name}' : 'Ошибка подключения';
+      _portMatrixStatus = connected
+          ? 'Подключен: ${targetDevice!.name}'
+          : 'Ошибка подключения';
     });
   }
 
@@ -338,10 +341,14 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
   }
 
   Future<void> _deleteScannedCode(BuildContext context, String code) async {
+    final sent = bloc.state.curSession.isUploaded;
     final ok = await showAppConfirmAlert(
       context,
       title: 'Удалить код?',
-      message: 'Удалить отсканированный код из списка ТТ?',
+      message: sent
+          ? 'Посещение уже отправлено на сервер — там останется '
+                'старая копия. Удалить код локально?'
+          : 'Удалить отсканированный код из списка ТТ?',
       confirmText: 'Удалить',
     );
     if (ok) {
@@ -359,127 +366,133 @@ class DataMatrixScanPageState extends State<DataMatrixScanPage> {
         }
       },
       child: BlocBuilder<MainBloc, MainState>(
-          bloc: bloc,
-          buildWhen: (previous, current) {
-            return true;
-          },
-          builder: (context, state) {
-            final lastSession = state.dayHystorySession.listSessions.isEmpty
-                ? null
-                : state.dayHystorySession.listSessions.last;
-            final canFinishSession =
-                lastSession != null && lastSession.hasScannedCodes;
+        bloc: bloc,
+        buildWhen: (previous, current) {
+          return true;
+        },
+        builder: (context, state) {
+          final lastSession = state.dayHystorySession.listSessions.isEmpty
+              ? null
+              : state.dayHystorySession.listSessions.last;
+          final canFinishSession =
+              lastSession != null && lastSession.hasScannedCodes;
 
-            return Scaffold(
-              extendBodyBehindAppBar: true,
-              appBar: AppBars(
-                title: 'ТТ ${state.curSession.id}',
-                isBack: false,
-                isLeft: true,
-                showLogButton: true,
-              ),
-              body: Stack(
-                children: [
-                  Container(
-                    height: MediaQuery.of(context).size.height,
-                    width: MediaQuery.of(context).size.width,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 40),
-                    color: AppColor.blueFon,
-                    child: (state.dayHystorySession.listSessions.isEmpty)
-                        ? const EmptySession()
-                        : _ScannedPositionsList(
-                            dataMatrix: state.dayHystorySession.listSessions
-                                .last.dataMatrix,
-                            onEditCode: (code) => _editScannedCode(context, code),
-                            onDeleteCode: (code) =>
-                                _deleteScannedCode(context, code),
-                          ),
+          return Scaffold(
+            extendBodyBehindAppBar: true,
+            appBar: AppBars(
+              title: 'ТТ ${state.curSession.id}',
+              isBack: false,
+              isLeft: true,
+              showLogButton: true,
+            ),
+            body: Stack(
+              children: [
+                Container(
+                  height: MediaQuery.of(context).size.height,
+                  width: MediaQuery.of(context).size.width,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 40,
                   ),
-                  Positioned(
-                    bottom: 10,
-                    left: 20,
-                    child: Column(
-                      children: [
-                        ButtonWide(
-                          text: 'Сканировать DataMatrix',
-                          iconPath: 'assets/svg/reader.svg',
-                          opaqueBackground: true,
-                          onPressed: startScanning,
+                  color: AppColor.blueFon,
+                  child: (state.dayHystorySession.listSessions.isEmpty)
+                      ? const EmptySession()
+                      : _ScannedPositionsList(
+                          dataMatrix: state
+                              .dayHystorySession
+                              .listSessions
+                              .last
+                              .dataMatrix,
+                          onEditCode: (code) => _editScannedCode(context, code),
+                          onDeleteCode: (code) =>
+                              _deleteScannedCode(context, code),
                         ),
-                        const Gap(12),
-                        ButtonWide(
-                          text: 'Сканировать PDF417',
-                          iconPath: 'assets/svg/reader.svg',
-                          opaqueBackground: true,
-                          onPressed: startPdf417Scanning,
+                ),
+                Positioned(
+                  bottom: 10,
+                  left: 20,
+                  child: Column(
+                    children: [
+                      ButtonWide(
+                        text: 'Сканировать DataMatrix',
+                        iconPath: 'assets/svg/reader.svg',
+                        opaqueBackground: true,
+                        onPressed: startScanning,
+                      ),
+                      const Gap(12),
+                      ButtonWide(
+                        text: 'Сканировать PDF417',
+                        iconPath: 'assets/svg/reader.svg',
+                        opaqueBackground: true,
+                        onPressed: startPdf417Scanning,
+                      ),
+                      const Gap(12),
+                      ButtonWide(
+                        text: _isConnectingPortMatrix
+                            ? 'Подключение Port Matrix...'
+                            : _isPortMatrixConnected
+                            ? 'Port Matrix подключен'
+                            : 'Портматрикс',
+                        iconPath: 'assets/svg/reader.svg',
+                        opaqueBackground: true,
+                        onPressed: _connectPortMatrix,
+                      ),
+                      const Gap(8),
+                      SizedBox(
+                        width: MediaQuery.of(context).size.width - 40,
+                        child: Text(
+                          _portMatrixStatus,
+                          style: AppText.text12.copyWith(color: AppColor.white),
+                          textAlign: TextAlign.center,
                         ),
-                        const Gap(12),
-                        ButtonWide(
-                          text: _isConnectingPortMatrix
-                              ? 'Подключение Port Matrix...'
-                              : _isPortMatrixConnected
-                                  ? 'Port Matrix подключен'
-                                  : 'Портматрикс',
-                          iconPath: 'assets/svg/reader.svg',
-                          opaqueBackground: true,
-                          onPressed: _connectPortMatrix,
-                        ),
+                      ),
+                      const Gap(20),
+                      ButtonWide(
+                        text: _isClosingSession
+                            ? 'Завершение...'
+                            : 'Закончить сканирование в ТТ',
+                        iconPath: 'assets/svg/exit.svg',
+                        isEnable: canFinishSession && !_isClosingSession,
+                        opaqueBackground: true,
+                        onPressed: _closeSession,
+                      ),
+                      if (!canFinishSession && lastSession != null) ...[
                         const Gap(8),
                         SizedBox(
                           width: MediaQuery.of(context).size.width - 40,
                           child: Text(
-                            _portMatrixStatus,
-                            style:
-                                AppText.text12.copyWith(color: AppColor.white),
+                            'Для завершения отсканируйте хотя бы один код '
+                            'или нажмите «Отменить сканирование ТТ».',
+                            style: AppText.text12.copyWith(
+                              color: AppColor.white.withValues(alpha: 0.85),
+                            ),
                             textAlign: TextAlign.center,
                           ),
                         ),
-                        const Gap(20),
-                        ButtonWide(
-                          text: _isClosingSession
-                              ? 'Завершение...'
-                              : 'Закончить сканирование в ТТ',
-                          iconPath: 'assets/svg/exit.svg',
-                          isEnable: canFinishSession && !_isClosingSession,
-                          opaqueBackground: true,
-                          onPressed: _closeSession,
-                        ),
-                        if (!canFinishSession && lastSession != null) ...[
-                          const Gap(8),
-                          SizedBox(
-                            width: MediaQuery.of(context).size.width - 40,
-                            child: Text(
-                              'Для завершения отсканируйте хотя бы один код '
-                              'или нажмите «Отменить сканирование ТТ».',
-                              style: AppText.text12.copyWith(
-                                color: AppColor.white.withValues(alpha: 0.85),
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                        const Gap(20),
-                        ButtonWide(
-                          text: 'Отменить сканирование ТТ',
-                          iconPath: 'assets/svg/undo.svg',
-                          opaqueBackground: true,
-                          onPressed: exitScanning,
-                        ),
-                        const Gap(10),
-                        // Убираем показ ошибок на странице ТТ
                       ],
+                      const Gap(20),
+                      ButtonWide(
+                        text: 'Отменить сканирование ТТ',
+                        iconPath: 'assets/svg/undo.svg',
+                        opaqueBackground: true,
+                        onPressed: exitScanning,
+                      ),
+                      const Gap(10),
+                      // Убираем показ ошибок на странице ТТ
+                    ],
+                  ),
+                ),
+                if (isLoading || _isClosingSession)
+                  const Center(
+                    child: CircularProgressIndicator.adaptive(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColor.white),
                     ),
                   ),
-                  if (isLoading || _isClosingSession)
-                    const Center(
-                        child: CircularProgressIndicator.adaptive(
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(AppColor.white))),
-                ],
-              ),
-            );
-          }),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -511,8 +524,9 @@ class _ScannedPositionsList extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColor.blueFon2,
                 borderRadius: AppDif.borderRadius10,
-                border:
-                    Border.all(color: AppColor.white.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColor.white.withValues(alpha: 0.3),
+                ),
               ),
               child: Text(
                 'Кодов сохранено: $count',
@@ -524,18 +538,15 @@ class _ScannedPositionsList extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.only(bottom: 320),
           sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final code = dataMatrix[count - 1 - index];
-                return _ScannedCodeTile(
-                  key: ValueKey('$index-$code'),
-                  code: code,
-                  onEdit: () => onEditCode(code),
-                  onDelete: () => onDeleteCode(code),
-                );
-              },
-              childCount: count,
-            ),
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final code = dataMatrix[count - 1 - index];
+              return _ScannedCodeTile(
+                key: ValueKey('$index-$code'),
+                code: code,
+                onEdit: () => onEditCode(code),
+                onDelete: () => onDeleteCode(code),
+              );
+            }, childCount: count),
           ),
         ),
       ],
@@ -605,9 +616,7 @@ class _IconAction extends StatelessWidget {
           color: AppColor.white,
           borderRadius: BorderRadius.all(Radius.circular(8)),
         ),
-        child: Center(
-          child: Icon(icon, size: 18, color: Colors.black),
-        ),
+        child: Center(child: Icon(icon, size: 18, color: Colors.black)),
       ),
     );
   }
