@@ -52,3 +52,5 @@ tool/*.android.so
 tool/*.ios.dylib
 tool/*.ios_sim.dylib
 tool/_uri_test.dart
+# AGP9/Gradle9 build output
+android/build/

@@ -35,6 +35,7 @@ class FtpDiagnosticsReporter {
     String? fileName,
     String? message,
     bool ok = false,
+    Map<String, dynamic>? extra,
   }) {
     if (ftpDiagnosticsPostUrl.trim().isEmpty) {
       Logger.w('[FtpDiag] $stage $operation $message');
@@ -49,6 +50,7 @@ class FtpDiagnosticsReporter {
         fileName: fileName,
         message: message,
         ok: ok,
+        extra: extra,
       ),
     );
   }
@@ -107,6 +109,7 @@ class FtpDiagnosticsReporter {
     required bool ok,
     String? fileName,
     String? message,
+    Map<String, dynamic>? extra,
   }) async {
     try {
       final info = await PackageInfo.fromPlatform();
@@ -127,6 +130,7 @@ class FtpDiagnosticsReporter {
         'appBuild': info.buildNumber,
         ...device,
         ...vpn,
+        ...?extra,
       };
       Logger.i('[FtpDiag] POST $stage ok=$ok ${message ?? ''}');
       await _dio.post(ftpDiagnosticsPostUrl, data: body);

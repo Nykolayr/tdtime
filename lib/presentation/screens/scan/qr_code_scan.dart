@@ -7,6 +7,7 @@ import 'package:flutter_easylogger/flutter_logger.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:tdtime/common/camera_scan_diagnostics.dart';
+import 'package:tdtime/common/ftp_diagnostics_reporter.dart';
 import 'package:tdtime/common/last_scan_log.dart';
 import 'package:tdtime/presentation/theme/theme.dart';
 import 'package:tdtime/presentation/widgets/alerts.dart';
@@ -143,6 +144,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
   late final MobileScannerController _controller;
   late final DateTime _openedAt;
   Timer? _snapshotTimer;
+  Timer? _watchdogTimer;
   String _cameraSnapshotOpen = '—';
   String _cameraSnapshot2s = '—';
   bool _isTorchOn = false;
@@ -151,6 +153,10 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
   bool _diagnosticsShown = false;
   bool _isClosing = false;
   bool _logSaved = false;
+  bool _cameraFailed = false;
+  bool _restarting = false;
+  int _watchdogAttempts = 0;
+  String? _lastReportedErrorKey;
   String? _lastStableValue;
   int _stableCount = 0;
 
@@ -166,19 +172,117 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _cameraSnapshotOpen = LastScanLog.snapshotCamera(_controller, 'открытие');
+      _reportScan('scan_open');
     });
     _snapshotTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
       _cameraSnapshot2s = LastScanLog.snapshotCamera(_controller, '+2 сек');
+      _reportScan('scan_state_2s');
     });
+    // Вотчдог белого экрана: камера должна подняться за первые секунды.
+    _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
     if (_isIos) {
       _scheduleIosCameraStart();
     }
   }
 
+  /// Компактный снимок состояния камеры для серверной телеметрии.
+  Map<String, dynamic> _camState() {
+    final s = _controller.value;
+    final err = s.error;
+    return {
+      'scanKind': widget.scanKind.name,
+      'ttId': widget.ttId,
+      'camInit': s.isInitialized,
+      'camRunning': s.isRunning,
+      'camStarting': s.isStarting,
+      'camPermission': s.hasCameraPermission,
+      'camError': err?.errorCode.name,
+      'camErrorMsg': err?.errorDetails?.message,
+      'camPreview': '${s.size.width.toInt()}x${s.size.height.toInt()}',
+    };
+  }
+
+  /// Скан-события на серверный debug-эндпоинт (тот же канал, что FTP).
+  void _reportScan(
+    String operation, {
+    String? message,
+    bool ok = false,
+    Map<String, dynamic>? extra,
+  }) {
+    FtpDiagnosticsReporter.report(
+      stage: 'scan',
+      host: '-',
+      login: '-',
+      operation: operation,
+      message: message,
+      ok: ok,
+      extra: {..._camState(), ...?extra},
+    );
+  }
+
+  void _watchdogCheck() {
+    if (!mounted || _cameraReleased || _accepted || _isClosing) return;
+    final s = _controller.value;
+    if (s.error != null) return; // ошибка — отдельный путь с диалогом
+    if (s.isRunning) return; // всё хорошо
+    if (s.isStarting) {
+      // ещё стартует (бывает до минуты на нагруженных iOS) — перепроверим
+      _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
+      return;
+    }
+    if (_watchdogAttempts >= 2) {
+      if (!_cameraFailed) {
+        setState(() => _cameraFailed = true);
+        _reportScan(
+          'scan_watchdog',
+          message: 'не поднялась после $_watchdogAttempts рестартов',
+        );
+      }
+      return;
+    }
+    _watchdogAttempts++;
+    _reportScan(
+      'scan_watchdog',
+      message: 'белый экран, авторестарт #$_watchdogAttempts',
+    );
+    unawaited(_restartCamera());
+  }
+
+  Future<void> _restartCamera({bool manual = false}) async {
+    if (_restarting || _cameraReleased || !mounted) return;
+    _restarting = true;
+    try {
+      await _controller.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted || _cameraReleased) return;
+      await _controller.start();
+      _reportScan(
+        'scan_watchdog',
+        message: '${manual ? 'ручной' : 'авто'} рестарт выполнен',
+      );
+      _watchdogTimer?.cancel();
+      _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
+    } catch (e) {
+      _reportScan('scan_watchdog', message: 'рестарт ошибка: $e');
+      if (manual && mounted) {
+        setState(() => _cameraFailed = true);
+      }
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  void _onManualRetry() {
+    _watchdogAttempts = 0;
+    setState(() => _cameraFailed = false);
+    unawaited(_restartCamera(manual: true));
+  }
+
   @override
   void dispose() {
     _snapshotTimer?.cancel();
+    _watchdogTimer?.cancel();
     _controller.removeListener(_onCameraStateChanged);
     if (!_logSaved) {
       unawaited(_saveScanLog(result: ScanLogResult.cancelled));
@@ -221,7 +325,18 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
   }
 
   void _onCameraStateChanged() {
-    if (_controller.value.error != null) {
+    final error = _controller.value.error;
+    if (error != null) {
+      final key =
+          '${error.errorCode.name}|${error.errorDetails?.message ?? ''}';
+      if (_lastReportedErrorKey != key) {
+        _lastReportedErrorKey = key;
+        _reportScan(
+          'scan_error',
+          message:
+              '${error.errorCode.name}: ${error.errorDetails?.message ?? ''}',
+        );
+      }
       unawaited(_showDiagnosticsOnError());
     }
     if (mounted) setState(() {});
@@ -259,6 +374,13 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
       cameraSnapshotOpen: _cameraSnapshotOpen,
       cameraSnapshot2s: _cameraSnapshot2s,
       cameraSnapshotClose: LastScanLog.snapshotCamera(_controller, 'закрытие'),
+    );
+    _reportScan(
+      'scan_close',
+      message:
+          '${result.label}, ${DateTime.now().difference(_openedAt).inSeconds}с, '
+          'код=${barcode != null ? 'да' : 'нет'}',
+      ok: result == ScanLogResult.success,
     );
   }
 
@@ -389,6 +511,63 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
               },
             ),
             const QRScannerOverlay(),
+            if (_cameraFailed)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: const Color(0xEE1A1F2E),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.videocam_off_outlined,
+                            color: Colors.white,
+                            size: 48,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Камера не запустилась',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Попробуйте обновить. Если не помогло —\n'
+                            'проверьте разрешение камеры в настройках '
+                            'телефона и что камера не занята '
+                            'другим приложением.',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 20),
+                          ElevatedButton.icon(
+                            onPressed: _onManualRetry,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Обновить'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColor.blue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 28,
+                                vertical: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               bottom: 130,
               left: 0,
@@ -411,21 +590,36 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
               left: 0,
               right: 0,
               child: Center(
-                child: IconButton(
-                  icon: Icon(
-                    _isTorchOn ? Icons.flash_on : Icons.flash_off,
-                    color: _isTorchOn ? Colors.yellow : Colors.white,
-                    size: 40,
-                  ),
-                  tooltip: 'Включить/выключить фонарик',
-                  onPressed: _cameraReleased
-                      ? null
-                      : () async {
-                          await _controller.toggleTorch();
-                          if (mounted) {
-                            setState(() => _isTorchOn = !_isTorchOn);
-                          }
-                        },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        _isTorchOn ? Icons.flash_on : Icons.flash_off,
+                        color: _isTorchOn ? Colors.yellow : Colors.white,
+                        size: 40,
+                      ),
+                      tooltip: 'Включить/выключить фонарик',
+                      onPressed: _cameraReleased
+                          ? null
+                          : () async {
+                              await _controller.toggleTorch();
+                              if (mounted) {
+                                setState(() => _isTorchOn = !_isTorchOn);
+                              }
+                            },
+                    ),
+                    const SizedBox(width: 24),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.refresh,
+                        color: Colors.white,
+                        size: 36,
+                      ),
+                      tooltip: 'Перезапустить камеру',
+                      onPressed: _cameraReleased ? null : _onManualRetry,
+                    ),
+                  ],
                 ),
               ),
             ),

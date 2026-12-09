@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish it to pub.dev
 
 
 
-version: 1.0.49+49
+version: 1.0.50+50
 
 
 
@@ -112,7 +112,7 @@ dependencies:
 
   archive: ^3.6.1
 
-  mobile_scanner: ^7.2.0
+  mobile_scanner: ^7.5.0
 
   flutter_bluetooth_classic_serial: ^1.3.2
 
@@ -165,3 +165,9 @@ flutter:
 
     - assets/images/
 
+
+# Вендоренный форк flutter_bluetooth_classic_serial 1.3.2 (abandonware):
+# compileSdk 33 -> 36 для AGP 9 (third_party/flutter_bluetooth_classic_serial)
+dependency_overrides:
+  flutter_bluetooth_classic_serial:
+    path: third_party/flutter_bluetooth_classic_serial

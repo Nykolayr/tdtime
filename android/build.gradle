@@ -1,13 +1,12 @@
 allprojects {
     repositories {
         // Зеркала как в шаблоне digitalsquare (.cursor/android_release.md)
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
         maven { url = uri("https://maven.aliyun.com/repository/central") }
         google()
         mavenCentral()
     }
     // Для Flutter DependencyVersionChecker и плагинов с ext.kotlin_version
-    ext.kotlin_version = "2.2.20"
+    ext.kotlin_version = "2.4.20"
 }
 
 rootProject.buildDir = "../build"
@@ -34,21 +33,26 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// AGP 9: старые pub-плагины собраны под низкий compileSdk, а транзитивные
+// androidx требуют новее — поднимаем compileSdk всем библиотечным сабмодулям.
+// AGP 9: flutter_bluetooth_classic_serial вендорен в third_party с compileSdk 36
+// (зашитый 33 конфликтовал с androidx из flutter_embedding).
+
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }
 
 buildscript {
-    ext.kotlin_version = "2.2.20"
+    ext.kotlin_version = "2.4.20"
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        google()
         maven { url = uri("https://maven.aliyun.com/repository/central") }
         maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
         google()
         mavenCentral()
     }
     dependencies {
-        classpath "com.android.tools.build:gradle:8.11.1"
+        classpath "com.android.tools.build:gradle:9.3.1"
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
