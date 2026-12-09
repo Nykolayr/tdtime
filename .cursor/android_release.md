@@ -41,11 +41,13 @@ $build = 31
 # (pubspec: hooks.user_defines.sqlite3.source = test-sqlite3, directory = tool/ — слэш обязателен)
 powershell -ExecutionPolicy Bypass -File tool\prefetch_sqlite_android.ps1
 
-# Канон D:\Projects\_my_template\digitalsquare (+ webview_shell):
-# - Gradle wrapper 8.14
-# - AGP 8.11.1 + Kotlin 2.2.20
-# - зеркала Aliyun перед google()/mavenCentral() + retries в gradle.properties
-#   (иначе зависание / SSL на dl.google.com — см. android_release.md шаблона)
+# Канон с 1.0.50 (Flutter 3.50+, коммит 85d41ed) — НЕ откатывать:
+# - Gradle wrapper 9.5.0, AGP 9.3.1, Kotlin 2.4.20
+# - gradle.properties: android.newDsl=false + android.builtInKotlin=false (legacy-режим для pub-плагинов)
+# - google() ПЕРВЫМ в repositories (aliyun флаки по TLS — только запасным)
+# - flutter_bluetooth_classic_serial вендорен в third_party (compileSdk 36) через dependency_overrides
+# - полная инструкция: ~/.devin/rules/apk-build-flutter350.md
+# Старый канон (Gradle 8.14/AGP 8.11.1) под Flutter 3.50+ НЕ собирается.
 
 flutter pub get
 flutter build apk --release --target-platform android-arm,android-arm64,android-x64

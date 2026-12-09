@@ -29,8 +29,8 @@
 ## Релизы
 - Версия `1.0.N+N` в pubspec; bump ПЕРЕД сборкой.
 - APK/AAB — только по явной просьбе → `D:\Temp\tdtime_1_{build}.apk` (slug `tdtime`, префикс `1`).
-- Android: если падает на sqlite3 — `tool/prefetch_sqlite_android.ps1`; канон в `D:\Projects\_my_template\digitalsquare`
-  (Gradle 8.14, AGP 8.11.1, Kotlin 2.2.20, Aliyun mirrors).
+- Android: если падает на sqlite3 — `tool/prefetch_sqlite_android.ps1`; канон с 1.0.50 — Gradle 9.5.0/AGP 9.3.1/Kotlin 2.4.20
+  + legacy-флаги + third_party bluetooth (см. `~/.devin/rules/apk-build-flutter350.md`). Старый канон 8.14 недействителен.
 - iOS: только Mac (`ios/Runner.xcworkspace`, Team T24GH9MPR8, min iOS 15.0).
 - `isTest` в constants.dart — баннер тестовой сборки, в поле `false`.
 
