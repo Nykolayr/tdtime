@@ -140,7 +140,8 @@ class _ScanCameraScreen extends StatefulWidget {
   State<_ScanCameraScreen> createState() => _ScanCameraScreenState();
 }
 
-class _ScanCameraScreenState extends State<_ScanCameraScreen> {
+class _ScanCameraScreenState extends State<_ScanCameraScreen>
+    with WidgetsBindingObserver {
   late final MobileScannerController _controller;
   late final DateTime _openedAt;
   Timer? _snapshotTimer;
@@ -154,7 +155,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
   bool _isClosing = false;
   bool _logSaved = false;
   bool _cameraFailed = false;
-  bool _restarting = false;
+  bool _stoppedByLifecycle = false;
   int _watchdogAttempts = 0;
   String? _lastReportedErrorKey;
   String? _lastStableValue;
@@ -179,10 +180,95 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
       _cameraSnapshot2s = LastScanLog.snapshotCamera(_controller, '+2 сек');
       _reportScan('scan_state_2s');
     });
+    WidgetsBinding.instance.addObserver(this);
     // Вотчдог белого экрана: камера должна подняться за первые секунды.
-    _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
+    _watchdogTimer = Timer(const Duration(milliseconds: 2500), _watchdogCheck);
     if (_isIos) {
       _scheduleIosCameraStart();
+    }
+  }
+
+  // ─── Единый владелец камеры ───
+  // Все start/stop/restart идут через одну цепочку: параллельных операций
+  // не существует, поэтому гонка «already running/initializing» невозможна.
+  // useAppLifecycleState у виджета выключен — плагин камерой не управляет.
+  Future<void> _camChain = Future.value();
+
+  Future<void> _camOp(Future<void> Function() action) {
+    final prev = _camChain;
+    final completer = Completer<void>();
+    _camChain = completer.future;
+    return prev.then((_) async {
+      try {
+        await action();
+      } catch (e) {
+        Logger.e('camera op error: $e');
+      } finally {
+        completer.complete();
+      }
+    });
+  }
+
+  /// Старт, только если камера не запущена и не запускается.
+  Future<void> _camStart() {
+    return _camOp(() async {
+      if (_cameraReleased || !mounted) return;
+      final v = _controller.value;
+      if (v.isRunning || v.isStarting) return;
+      await _controller.start();
+    });
+  }
+
+  /// Стоп, если камера жива. Флаг release не проверяем — стоп нужен всегда.
+  Future<void> _camStop() {
+    return _camOp(() async {
+      final v = _controller.value;
+      if (!v.isRunning && !v.isStarting) return;
+      try {
+        await _controller.stop();
+      } catch (_) {}
+    });
+  }
+
+  /// Полный рестарт в одной сериализованной операции.
+  /// Успешный start снимает и липкую ошибку (copyWith не сохраняет error).
+  Future<void> _camRestart() {
+    return _camOp(() async {
+      if (_cameraReleased || !mounted) return;
+      try {
+        await _controller.stop();
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (_cameraReleased || !mounted) return;
+      try {
+        await _controller.start();
+      } on MobileScannerException catch (e) {
+        // «already running/initializing» — платформа не отпустила сессию:
+        // ещё один жёсткий stop и финальная попытка в этой же операции.
+        Logger.e('restart start error: ${e.errorCode.name}');
+        try {
+          await _controller.stop();
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        if (_cameraReleased || !mounted) return;
+        await _controller.start();
+      }
+    });
+  }
+
+  /// Свой lifecycle вместо useAppLifecycleState плагина — через тот же
+  /// мьютекс. На inactive (шторка/баннер iOS) НЕ реагируем: это главный
+  /// источник churn'а start/stop и гонок на iOS.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_cameraReleased || !mounted) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _stoppedByLifecycle = true;
+      unawaited(_camStop());
+    } else if (state == AppLifecycleState.resumed && _stoppedByLifecycle) {
+      _stoppedByLifecycle = false;
+      unawaited(_camStart());
     }
   }
 
@@ -224,70 +310,77 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
   void _watchdogCheck() {
     if (!mounted || _cameraReleased || _accepted || _isClosing) return;
     final s = _controller.value;
-    if (s.error != null) return; // ошибка — отдельный путь с диалогом
-    if (s.isRunning) return; // всё хорошо
+    if (s.isRunning && s.error == null) return; // всё хорошо
     if (s.isStarting) {
-      // ещё стартует (бывает до минуты на нагруженных iOS) — перепроверим
-      _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
+      // ещё стартует (бывает долго на нагруженных iOS) — перепроверим
+      _watchdogTimer = Timer(const Duration(seconds: 3), _watchdogCheck);
       return;
     }
-    if (_watchdogAttempts >= 2) {
+    final errCode = s.error?.errorCode.name ?? 'none';
+    // Отказ в разрешении рестартом не лечится — честный экран сразу.
+    if (s.error?.errorCode == MobileScannerErrorCode.permissionDenied) {
+      if (!_cameraFailed) {
+        setState(() => _cameraFailed = true);
+        _reportScan('scan_watchdog', message: 'нет разрешения камеры');
+      }
+      return;
+    }
+    if (_watchdogAttempts >= 3) {
       if (!_cameraFailed) {
         setState(() => _cameraFailed = true);
         _reportScan(
           'scan_watchdog',
-          message: 'не поднялась после $_watchdogAttempts рестартов',
+          message:
+              'не поднялась после $_watchdogAttempts рестартов, err=$errCode',
         );
       }
       return;
     }
     _watchdogAttempts++;
+    // Любое нездоровое состояние (белый экран, липкая ошибка, зависший
+    // старт) лечим рестартом — ошибка снимается успешным start().
     _reportScan(
       'scan_watchdog',
-      message: 'белый экран, авторестарт #$_watchdogAttempts',
+      message:
+          'рестарт #$_watchdogAttempts: running=${s.isRunning} '
+          'starting=${s.isStarting} err=$errCode',
     );
-    unawaited(_restartCamera());
+    unawaited(_scheduleRecheckAfter(_camRestart()));
   }
 
-  Future<void> _restartCamera({bool manual = false}) async {
-    if (_restarting || _cameraReleased || !mounted) return;
-    _restarting = true;
-    try {
-      await _controller.stop();
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted || _cameraReleased) return;
-      await _controller.start();
-      _reportScan(
-        'scan_watchdog',
-        message: '${manual ? 'ручной' : 'авто'} рестарт выполнен',
-      );
-      _watchdogTimer?.cancel();
-      _watchdogTimer = Timer(const Duration(seconds: 4), _watchdogCheck);
-    } catch (e) {
-      _reportScan('scan_watchdog', message: 'рестарт ошибка: $e');
-      if (manual && mounted) {
-        setState(() => _cameraFailed = true);
-      }
-    } finally {
-      _restarting = false;
-    }
+  Future<void> _scheduleRecheckAfter(Future<void> op) async {
+    await op;
+    if (!mounted) return;
+    _watchdogTimer?.cancel();
+    _watchdogTimer = Timer(const Duration(seconds: 3), _watchdogCheck);
   }
 
   void _onManualRetry() {
     _watchdogAttempts = 0;
     setState(() => _cameraFailed = false);
-    unawaited(_restartCamera(manual: true));
+    _reportScan('scan_watchdog', message: 'ручной рестарт');
+    unawaited(_scheduleRecheckAfter(_camRestart()));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _snapshotTimer?.cancel();
     _watchdogTimer?.cancel();
     _controller.removeListener(_onCameraStateChanged);
     if (!_logSaved) {
       unawaited(_saveScanLog(result: ScanLogResult.cancelled));
     }
-    unawaited(_stopCamera());
+    // Старты блокируются флагом; финальный стоп встаёт в цепочку
+    // после всех незавершённых операций — камера гарантированно отпущена.
+    _cameraReleased = true;
+    unawaited(
+      _camOp(() async {
+        try {
+          await _controller.stop();
+        } catch (_) {}
+      }),
+    );
     _controller.dispose();
     super.dispose();
   }
@@ -300,11 +393,7 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
       Future<void> startDelayed() async {
         await Future<void>.delayed(kIosCameraStartDelay);
         if (!mounted || _cameraReleased) return;
-        try {
-          await _controller.start();
-        } catch (e) {
-          Logger.e('Camera start error: $e');
-        }
+        await _camStart();
       }
 
       final animation = ModalRoute.of(context)?.animation;
@@ -337,19 +426,14 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
               '${error.errorCode.name}: ${error.errorDetails?.message ?? ''}',
         );
       }
-      unawaited(_showDiagnosticsOnError());
+      // Диалог с диагностикой — только для невосстановимого (разрешение).
+      // Остальные ошибки (already running, initializing, зависший старт)
+      // лечит вотчдог рестартом — агента диалогом не дёргаем.
+      if (error.errorCode == MobileScannerErrorCode.permissionDenied) {
+        unawaited(_showDiagnosticsOnError());
+      }
     }
     if (mounted) setState(() {});
-  }
-
-  Future<void> _stopCamera() async {
-    if (_cameraReleased) return;
-    _cameraReleased = true;
-    try {
-      await _controller.stop();
-    } catch (e) {
-      Logger.e('Camera stop error: $e');
-    }
   }
 
   Future<void> _saveScanLog({
@@ -396,7 +480,10 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
         await _saveScanLog(result: ScanLogResult.cancelled);
       }
     }
-    await _stopCamera();
+    // Флаг до стопа: вотчдог/lifecycle не успеют поставить старт
+    // в цепочку, пока экран закрывается.
+    _cameraReleased = true;
+    await _camStop();
     if (!mounted) return;
     if (widget.popWithGoRouter) {
       context.pop(result);
@@ -483,7 +570,10 @@ class _ScanCameraScreenState extends State<_ScanCameraScreen> {
           children: [
             MobileScanner(
               controller: _controller,
-              useAppLifecycleState: true,
+              // Владелец камеры — только этот экран (сериализованные операции).
+              // Авто-start/stop плагина по lifecycle создавал гонку
+              // «already running» и churn AVCaptureSession на iOS.
+              useAppLifecycleState: false,
               tapToFocus: true,
               errorBuilder: (context, error) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
